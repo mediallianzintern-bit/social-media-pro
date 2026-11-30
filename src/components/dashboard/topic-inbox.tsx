@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import { CollapseToggle } from "@/components/dashboard/collapse-toggle";
 import { AiIdeaCards } from "@/components/dashboard/ai-idea-cards";
 import { IdeaScriptDialog } from "@/components/dashboard/idea-script-dialog";
+import { LinkedInPieceActions } from "@/components/dashboard/saved-topics";
 import { SaveTopicButton } from "@/components/dashboard/save-topic-button";
 import { SectionHeading } from "@/components/dashboard/section-heading";
 import { Badge } from "@/components/ui/badge";
@@ -338,45 +339,53 @@ export function TopicInbox({ platform }: { platform: PlatformId }) {
                                   ? `Written — first under "Next ${noun}"`
                                   : "Already an idea"}
                               </span>
-                              {
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="gap-1.5"
-                                  disabled={openSavedScript.isPending || write.isPending}
-                                  onClick={() => {
-                                    setScriptMessage(null);
-                                    openSavedScript.mutate(item.scriptSourceId ?? item.id);
-                                  }}
-                                >
-                                  <FileText className="size-3.5" aria-hidden />
-                                  {openSavedScript.isPending &&
-                                  openSavedScript.variables === (item.scriptSourceId ?? item.id)
-                                    ? "Loading…"
-                                    : "View script"}
-                                </Button>
-                              }
-                              {
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="gap-1.5"
-                                  disabled={write.isPending || openSavedScript.isPending}
-                                  onClick={() =>
-                                    write.mutate({
-                                      sourceId: item.scriptSourceId ?? item.id,
-                                      regenerate: true,
-                                    })
-                                  }
-                                  title="Uses AI calls to write a new version with the current rules. The earlier version stays in history."
-                                >
-                                  <RefreshCw
-                                    className={cn("size-3.5", pending && "animate-spin")}
-                                    aria-hidden
-                                  />
-                                  {pending ? "Regenerating…" : "Regenerate script"}
-                                </Button>
-                              }
+                              {platform === "linkedin" ? (
+                                // LinkedIn: the post and the article each,
+                                // as on the Saved screen (30 Nov 2026) —
+                                // View post / View article with a regenerate
+                                // beside it, or Write post / Write article.
+                                <LinkedInPieceActions
+                                  item={{ itemId: item.scriptSourceId ?? item.id }}
+                                />
+                              ) : (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="gap-1.5"
+                                    disabled={openSavedScript.isPending || write.isPending}
+                                    onClick={() => {
+                                      setScriptMessage(null);
+                                      openSavedScript.mutate(item.scriptSourceId ?? item.id);
+                                    }}
+                                  >
+                                    <FileText className="size-3.5" aria-hidden />
+                                    {openSavedScript.isPending &&
+                                    openSavedScript.variables === (item.scriptSourceId ?? item.id)
+                                      ? "Loading…"
+                                      : "View script"}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="gap-1.5"
+                                    disabled={write.isPending || openSavedScript.isPending}
+                                    onClick={() =>
+                                      write.mutate({
+                                        sourceId: item.scriptSourceId ?? item.id,
+                                        regenerate: true,
+                                      })
+                                    }
+                                    title="Uses AI calls to write a new version with the current rules. The earlier version stays in history."
+                                  >
+                                    <RefreshCw
+                                      className={cn("size-3.5", pending && "animate-spin")}
+                                      aria-hidden
+                                    />
+                                    {pending ? "Regenerating…" : "Regenerate script"}
+                                  </Button>
+                                </>
+                              )}
                             </span>
                           ) : platform === "linkedin" ? (
                             // LinkedIn: the team chooses the format (16 Nov 2026).

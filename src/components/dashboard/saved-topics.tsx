@@ -348,13 +348,14 @@ export interface WriteActionOptions {
  * A saved LinkedIn story's post and article (19 Nov 2026): each one written
  * reads View post / View article, with a regenerate beside it; the one not
  * written yet reads Write post / Write article. The same AI call as those
- * buttons in the news inbox, only on a press.
+ * buttons in the news inbox, only on a press. The news inbox uses it too, for
+ * a story already written (30 Nov 2026).
  */
 export function LinkedInPieceActions({
   item,
   compact = false,
   onClosed,
-}: { item: SavedTopic } & WriteActionOptions) {
+}: { item: Pick<SavedTopic, "itemId"> } & WriteActionOptions) {
   const queryClient = useQueryClient();
   const sourceId = item.itemId;
   const pieces = useLinkedInPieces(sourceId, true);
