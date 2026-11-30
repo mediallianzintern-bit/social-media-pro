@@ -505,7 +505,8 @@ export function PlatformView({
               <Card>
                 <CardHeader>
                   <CardDescription className="text-[13px]">
-                    Oldest to newest. Solid bars are posts at 3× your typical post or better.
+                    Oldest to newest. Large dots are posts at 3× your typical post or better. Click
+                    a dot to open the post.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -726,7 +727,7 @@ type ChartKey = "followers" | "typical" | "rate" | "cadence";
 const WEEK_MS = 7 * 86_400_000;
 
 /**
- * The bars for a Summary card's figure, or null for followers (GrowthChart).
+ * The points for a Summary card's figure, or null for followers (GrowthChart).
  * Each uses the card's own basis, so the dashed line is the card's number:
  * views or interactions per post; the rate per post on views where a post has
  * usable views, else per follower (lib/analytics-types engagementRate); and

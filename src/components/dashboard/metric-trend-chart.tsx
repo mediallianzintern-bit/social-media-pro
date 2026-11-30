@@ -1,10 +1,13 @@
 // The chart under an account's Summary cards (18 Nov 2026): clicking a card
 // (typical views, engagement rate, posts a week) shows that figure over the
-// period, one bar per post or per week, with the card's own number drawn as
-// a dashed line so the bars read against it. Followers keep GrowthChart.
+// period, one point per post or per week, with the card's own number drawn as
+// a dashed line so the points read against it. Followers keep GrowthChart.
+// A line like the followers chart since 30 Nov 2026 (bars before); clicking a
+// point still opens the post.
+import { useId } from "react";
 import {
-  Bar,
-  BarChart,
+  Area,
+  AreaChart,
   CartesianGrid,
   ReferenceLine,
   ResponsiveContainer,
@@ -37,12 +40,13 @@ export function MetricTrendChart({
 }: {
   rows: TrendRow[];
   color: string;
-  /** What a bar is, for the tooltip and screen readers: "Views". */
+  /** What a point is, for the tooltip and screen readers: "Views". */
   name: string;
   format: (value: number) => string;
   /** The card's own figure, drawn as a dashed line. */
   reference?: { value: number; label: string } | undefined;
 }) {
+  const fillId = `trend-fill-${useId().replace(/:/g, "")}`;
   if (!rows.length) {
     return (
       <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -52,15 +56,28 @@ export function MetricTrendChart({
   }
   const config: ChartConfig = { value: { label: name, color } };
   const openable = rows.some((row) => row.url);
-  const openPost = (entry: unknown) => {
-    const url = (entry as { url?: string | null } | undefined)?.url;
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  // Clicking anywhere over a point opens the post it stands for.
+  const openPost = (state: unknown) => {
+    const row = (state as { activePayload?: Array<{ payload?: TrendRow }> } | null)
+      ?.activePayload?.[0]?.payload;
+    if (row?.url) window.open(row.url, "_blank", "noopener,noreferrer");
   };
 
   return (
     <ChartContainer config={config} className="aspect-auto h-[240px] w-full" aria-label={name}>
       <ResponsiveContainer>
-        <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+        <AreaChart
+          data={rows}
+          margin={{ top: 8, right: 12, bottom: 0, left: 4 }}
+          onClick={openPost}
+          className={openable ? "cursor-pointer" : ""}
+        >
+          <defs>
+            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.3} />
+              <stop offset="100%" stopColor={color} stopOpacity={0} />
+            </linearGradient>
+          </defs>
           <CartesianGrid vertical={false} strokeDasharray="3 3" />
           <XAxis
             dataKey="date"
@@ -89,15 +106,15 @@ export function MetricTrendChart({
               />
             }
           />
-          <Bar
+          <Area
+            type="monotone"
             dataKey="value"
-            fill={color}
-            fillOpacity={0.75}
-            radius={[3, 3, 0, 0]}
-            maxBarSize={28}
+            stroke={color}
+            strokeWidth={2}
+            fill={`url(#${fillId})`}
+            dot={rows.length <= 40 ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
+            activeDot={{ r: 4.5 }}
             isAnimationActive={false}
-            onClick={openPost}
-            className={openable ? "cursor-pointer" : ""}
           />
           {reference ? (
             <ReferenceLine
@@ -114,7 +131,7 @@ export function MetricTrendChart({
               }}
             />
           ) : null}
-        </BarChart>
+        </AreaChart>
       </ResponsiveContainer>
     </ChartContainer>
   );

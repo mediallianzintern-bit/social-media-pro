@@ -1,8 +1,8 @@
+import { useId } from "react";
 import {
-  Bar,
-  BarChart,
+  Area,
+  AreaChart,
   CartesianGrid,
-  Cell,
   ReferenceLine,
   ResponsiveContainer,
   XAxis,
@@ -21,18 +21,16 @@ import { eraMarkers } from "@/lib/eras";
 import { EraCaption } from "@/components/dashboard/era-caption";
 
 /**
- * Per-post performance, oldest to newest. Bars rather than a line: each post is
- * a discrete event, not a continuous measurement, and the gaps between them
- * carry the cadence story.
+ * Per-post performance, oldest to newest, one point per post. A line like the
+ * followers chart since 30 Nov 2026, at the team's request (bars before).
  *
- * Posts above 3× the median are tinted with the accent so outliers are findable
- * without reading every bar — the label in the tooltip carries the exact value.
+ * Posts above 3× the median get a larger solid dot so outliers are findable
+ * without reading every point — the label in the tooltip carries the exact value.
  *
- * T68a — a bar is clickable: it opens the post it stands for. Finding the spike
- * and then not being able to reach the reel behind it was the gap; the whole
- * point of spotting an outlier is going and looking at it. Bars for posts with
- * no stored permalink stay unclickable rather than looking live and doing
- * nothing. Clicking a chart is mouse-only, so it is an addition to the posts
+ * T68a — a point is clickable: it opens the post it stands for. Finding the
+ * spike and then not being able to reach the reel behind it was the gap; the
+ * whole point of spotting an outlier is going and looking at it. Points for
+ * posts with no stored permalink do nothing. Clicking a chart is mouse-only, so it is an addition to the posts
  * table below, which lists every post with a link and is reachable by keyboard.
  */
 export function PostPerformanceChart({
@@ -47,6 +45,7 @@ export function PostPerformanceChart({
   /** T58 — confirmed eras, drawn between the posts either side of each boundary. */
   eras?: Array<{ startsAt: string; label: string }>;
 }) {
+  const fillId = `posts-fill-${useId().replace(/:/g, "")}`;
   const rows = [...posts]
     .sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))
     .map((post) => ({
@@ -65,11 +64,13 @@ export function PostPerformanceChart({
   const label = metric === "views" ? "Views" : "Interactions";
   const openable = rows.some((row) => row.url);
 
-  /** Opens the post a bar stands for. Noop for a post with no stored link. */
-  const openPost = (entry: unknown) => {
-    const url = (entry as { url?: string | null } | undefined)?.url;
+  /** Opens the post a point stands for. Noop for a post with no stored link. */
+  const openPost = (state: unknown) => {
+    const url = (state as { activePayload?: Array<{ payload?: { url?: string | null } }> } | null)
+      ?.activePayload?.[0]?.payload?.url;
     if (url) window.open(url, "_blank", "noopener,noreferrer");
   };
+  const isOutlier = (value: number) => outlierFloor > 0 && value >= outlierFloor;
   const config: ChartConfig = { value: { label, color } };
   const { markers, spansWhole } = eraMarkers(
     rows.map((row) => row.date),
@@ -84,7 +85,18 @@ export function PostPerformanceChart({
         aria-label={`${label} per post`}
       >
         <ResponsiveContainer>
-          <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+          <AreaChart
+            data={rows}
+            margin={{ top: 8, right: 12, bottom: 0, left: 4 }}
+            onClick={openPost}
+            className={openable ? "cursor-pointer" : ""}
+          >
+            <defs>
+              <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity={0.3} />
+                <stop offset="100%" stopColor={color} stopOpacity={0} />
+              </linearGradient>
+            </defs>
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
             <XAxis
               dataKey="date"
@@ -113,22 +125,35 @@ export function PostPerformanceChart({
                 />
               }
             />
-            <Bar
+            <Area
+              type="monotone"
               dataKey="value"
-              radius={[3, 3, 0, 0]}
-              maxBarSize={28}
+              stroke={color}
+              strokeWidth={2}
+              fill={`url(#${fillId})`}
+              dot={(props: {
+                cx?: number;
+                cy?: number;
+                index?: number;
+                payload?: { value: number };
+              }) => {
+                const big = isOutlier(props.payload?.value ?? 0);
+                return (
+                  <circle
+                    key={props.index}
+                    cx={props.cx}
+                    cy={props.cy}
+                    r={big ? 4.5 : 2.5}
+                    fill={color}
+                    fillOpacity={big ? 1 : 0.7}
+                    stroke={big ? "var(--background, #fff)" : "none"}
+                    strokeWidth={big ? 1.5 : 0}
+                  />
+                );
+              }}
+              activeDot={{ r: 5 }}
               isAnimationActive={false}
-              onClick={openPost}
-              className={openable ? "cursor-pointer" : ""}
-            >
-              {rows.map((row, index) => (
-                <Cell
-                  key={index}
-                  fill={color}
-                  fillOpacity={row.value >= outlierFloor && outlierFloor > 0 ? 1 : 0.55}
-                />
-              ))}
-            </Bar>
+            />
             {markers.map((marker) => (
               <ReferenceLine
                 key={marker.startsAt}
@@ -145,7 +170,7 @@ export function PostPerformanceChart({
                 }}
               />
             ))}
-          </BarChart>
+          </AreaChart>
         </ResponsiveContainer>
       </ChartContainer>
       <EraCaption markers={markers} spansWhole={spansWhole} />
