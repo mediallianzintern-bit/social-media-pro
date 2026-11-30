@@ -388,6 +388,12 @@ export interface ContentIdea {
    * model that wrote the script never supplies them.
    */
   reaction?: ReactionFields;
+  /**
+   * What writing this script cost in AI calls, in USD (27 Nov 2026), its
+   * share of the request that wrote it, research included. Recorded from
+   * 27 Nov 2026; absent on scripts written before.
+   */
+  costUsd?: number | undefined;
 }
 
 export interface IdeaSet {

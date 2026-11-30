@@ -236,7 +236,7 @@ export const getReport = createServerFn({ method: "GET" })
   .validator((input: unknown) =>
     z
       .object({
-        period: z.enum(["30d", "90d", "all", "month", "custom"]).catch("30d"),
+        period: z.enum(["7d", "30d", "90d", "all", "month", "custom"]).catch("30d"),
         month: z
           .string()
           .regex(/^\d{4}-\d{2}$/)

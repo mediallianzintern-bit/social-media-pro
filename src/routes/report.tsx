@@ -21,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Wordmark } from "@/components/brand";
 import { GrowthChart } from "@/components/dashboard/growth-chart";
 import { PostCover } from "@/components/dashboard/post-cover";
-import { ReportControls, ReportSwitch } from "@/components/report/report-chrome";
+import { PlatformSwitch, ReportControls, ReportSwitch } from "@/components/report/report-chrome";
 import { MonthlyPlatform } from "@/components/report/monthly-report";
 import { Stat } from "@/components/report/report-parts";
 import { change, FORMAT_NAME, plural } from "@/lib/report-format";
@@ -59,6 +59,7 @@ export const Route = createFileRoute("/report")({
 
 /** How the period opens a sentence: "Over the last 30 days", "Since tracking began". */
 function periodPhrase(period: ReportPeriod, label: string): string {
+  if (period === "7d") return "Over the last 7 days";
   if (period === "30d") return "Over the last 30 days";
   if (period === "90d") return "Over the last 90 days";
   if (period === "all") return "Since tracking began";
@@ -277,47 +278,6 @@ function ReportGate() {
   const { staffEmail, returnTo } = Route.useRouteContext();
   if (!staffEmail) return <GoToLogin returnTo={returnTo} />;
   return <ReportPage />;
-}
-
-/** The two reports, one at a time: the Instagram and LinkedIn reports are separate. */
-function PlatformSwitch({
-  platforms,
-  current,
-  onChoose,
-}: {
-  platforms: ClientReportPlatform[];
-  current: PlatformId;
-  onChoose: (platform: PlatformId) => void;
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label="Account"
-      className="grid grid-cols-2 gap-2 rounded-xl border bg-card p-1.5 print:hidden"
-    >
-      {platforms.map((entry) => {
-        const active = entry.platform === current;
-        return (
-          <button
-            key={entry.platform}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChoose(entry.platform)}
-            className={cn(
-              "flex min-h-12 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors",
-              active
-                ? "bg-secondary text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <img src={`/logos/${entry.platform}.svg`} alt="" className="size-5" />
-            {PLATFORM_META[entry.platform].label} report
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /** The note under each report: what its figures are, per platform. */

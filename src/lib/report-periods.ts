@@ -150,6 +150,17 @@ function monthWindow(key: string, now: number): PeriodWindow {
 /** Where a reporting period starts and ends, and how it reads. */
 export function periodWindow(range: ReportRange, now = Date.now()): PeriodWindow {
   const daysAgo = (days: number) => new Date(now - days * DAY_MS).toISOString();
+  // A week (27 Nov 2026), for the Technical report's weekly workflow.
+  if (range.period === "7d")
+    return {
+      since: daysAgo(7),
+      until: null,
+      label: "Last 7 days",
+      short: "Last 7 days",
+      name: "the last 7 days",
+      monthly: false,
+      days: 7,
+    };
   if (range.period === "30d")
     return {
       since: daysAgo(30),
@@ -246,11 +257,13 @@ export function previousWindow(range: ReportRange, now = Date.now()): Window | n
   if (!(length > 0)) return null;
   const days = Math.round(length / DAY_MS);
   const name =
-    range.period === "30d"
-      ? "the 30 days before"
-      : range.period === "90d"
-        ? "the 90 days before"
-        : `the ${days} days before`;
+    range.period === "7d"
+      ? "the 7 days before"
+      : range.period === "30d"
+        ? "the 30 days before"
+        : range.period === "90d"
+          ? "the 90 days before"
+          : `the ${days} days before`;
   return {
     since: new Date(start - length).toISOString(),
     until: current.since,

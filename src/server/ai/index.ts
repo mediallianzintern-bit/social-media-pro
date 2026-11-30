@@ -892,10 +892,20 @@ export async function generateMore(
   if (researchCost) result = { ...result, cost: addCosts(researchCost, result.cost) };
 
   const niche = await currentNiche(platform).catch(() => platform);
+  // Each script carries its share of what writing it cost (27 Nov 2026), so
+  // the Technical report can add up a period's spend from the scripts alone.
+  const spent = result.cost?.usd ?? null;
+  const costed =
+    spent !== null && result.ideas.length
+      ? result.ideas.map((entry) => ({
+          ...entry,
+          costUsd: Number((spent / result.ideas.length).toFixed(6)),
+        }))
+      : result.ideas;
   const ideas = await recordPredictions(
     platform,
     niche,
-    result.ideas,
+    costed,
     ownerBrief.expectations ?? [],
     ownerBrief.baselineMedian ?? 0,
     goal?.growthGoal ?? null,

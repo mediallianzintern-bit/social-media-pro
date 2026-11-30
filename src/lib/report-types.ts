@@ -10,6 +10,7 @@ import type { CalibrationReport } from "@/lib/prediction";
 import type { GrowthGoal, GrowthTrajectory } from "@/lib/growth";
 import type { GoalScorecard } from "@/lib/goal-scorecard";
 import type { MonthlyReview } from "@/lib/monthly-review";
+import type { WorkflowSummary } from "@/lib/workflow-types";
 
 /**
  * T49 — the reporting period a client report covers.
@@ -18,12 +19,18 @@ import type { MonthlyReview } from "@/lib/monthly-review";
  * and means nothing to a client reading a report, so it stays on the internal
  * dashboard and never appears here.
  */
-export type ReportPeriod = "30d" | "90d" | "all" | "month" | "custom";
+export type ReportPeriod = "7d" | "30d" | "90d" | "all" | "month" | "custom";
 
 /** The quick choices; "custom" is chosen with its own dates. */
-export const REPORT_PERIODS: Exclude<ReportPeriod, "custom">[] = ["30d", "90d", "all"];
+export const REPORT_PERIODS: Exclude<ReportPeriod, "custom" | "month">[] = [
+  "7d",
+  "30d",
+  "90d",
+  "all",
+];
 
 export const REPORT_PERIOD_LABEL: Record<ReportPeriod, string> = {
+  "7d": "Last 7 days",
   "30d": "Last 30 days",
   "90d": "Last 90 days",
   all: "All time",
@@ -72,12 +79,33 @@ export interface ClientReportPlatform {
   postsTracked: number;
   topPosts: PostRecord[];
   lanes: LanePerformance[];
-  /** Predicted vs actual. In cold-start this carries no numeric prediction. */
+  /**
+   * Predicted vs actual. In cold-start this carries no numeric prediction.
+   * For a period (27 Nov 2026) it is that period's: ideas suggested in it and
+   * posts published in it.
+   */
   calibration: CalibrationReport;
+  /** All time, beside a period's `calibration`; null for "All time" itself. */
+  calibrationAll: CalibrationReport | null;
+  /** The period before's lanes, its follower change and posts, to compare with. */
+  previousLanes: LanePerformance[] | null;
+  previousFollowersGained: number | null;
+  previousPostsTracked: number | null;
   /** Addendum A.2 — the primary metric's trajectory. Null without history. */
   trajectory: GrowthTrajectory | null;
-  /** Addendum A.5 — did our advice move the primary metric? Correlational. */
+  /**
+   * Addendum A.5 — did our advice move the primary metric? Correlational.
+   * For a period (27 Nov 2026), the period's own weeks.
+   */
   goalScore: GoalScorecard | null;
+  /** All time, beside a period's `goalScore`; null for "All time" itself. */
+  goalScoreAll: GoalScorecard | null;
+  /**
+   * The team's work in the period (27 Nov 2026): topics ticked, crossed and
+   * saved, scripts written and approved, filmed, 14-day reviews and their
+   * lessons, and the AI spend. Technical report only; null for a client.
+   */
+  workflow: WorkflowSummary | null;
   /** T58 — confirmed eras, for markers on the growth chart. */
   eras: Array<{ startsAt: string; label: string }>;
   /**
@@ -111,6 +139,8 @@ export interface ClientReport {
   previousLabel: string | null;
   /** The period before inside a sentence: "September", "the 30 days before". */
   previousName: string | null;
+  /** The period itself inside a sentence: "October", "the last 30 days" (27 Nov 2026). */
+  periodName: string;
   /** The period is about a month, so the report is the monthly one. */
   monthly: boolean;
   /** Addendum A.6 — the goal the whole report is written against. */

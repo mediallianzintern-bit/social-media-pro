@@ -366,6 +366,50 @@ describe("Instagram breakout posts", () => {
   });
 });
 
+describe("Followers gained and lost on LinkedIn", () => {
+  const base = {
+    followerChange: 131,
+    followerDays: 29,
+    followersFrom: null,
+    followed: null,
+    unfollowed: null,
+  } as unknown as Figures;
+  const day = (date: string, newFollowers: number | null) => ({
+    day: date,
+    impressions: 0,
+    engagements: 0,
+    newFollowers,
+  });
+
+  it("is the new followers minus the change in the count", () => {
+    expect(followSplit(base, 152, [])).toMatchObject({ followed: 152, unfollowed: 21 });
+  });
+
+  it("never goes below zero, and needs the count's change", () => {
+    expect(followSplit(base, 100, []).unfollowed).toBeNull();
+    expect(followSplit({ ...base, followerChange: null }, 152, []).unfollowed).toBeNull();
+    expect(followSplit(base, null, [])).toBe(base);
+  });
+
+  it("counts only the days the follower count was tracked when it started late", () => {
+    // October 2026: no sync between 23 Sep and 22 Oct, then +44 from 22 to 30 Oct.
+    const late = {
+      ...base,
+      followerChange: 44,
+      followerDays: 8,
+      followersFrom: "2026-10-22T09:52:21.549Z",
+    };
+    const days = [
+      day("2026-10-01", 80),
+      ...["23", "24", "25", "26", "27", "28", "29", "30"].map((d) => day(`2026-10-${d}`, 7)),
+    ];
+    // 23–30 Oct: 56 joined, the count rose 44, so 12 left; 1 Oct's 80 is not counted.
+    expect(followSplit(late, 135, days)).toMatchObject({ followed: 135, unfollowed: 12 });
+    // A missing day would read as people leaving: left out instead.
+    expect(followSplit(late, 135, days.slice(0, -1)).unfollowed).toBeNull();
+  });
+});
+
 describe("Who sees the Technical performance report", () => {
   it("sends its figures to admins only", async () => {
     const { forViewer } = await import("@/server/report");
@@ -418,46 +462,56 @@ describe("Who sees the Technical performance report", () => {
   });
 });
 
-describe("Followers gained and lost on LinkedIn", () => {
-  const base = {
-    followerChange: 131,
-    followerDays: 29,
-    followersFrom: null,
-    followed: null,
-    unfollowed: null,
-  } as unknown as Figures;
-  const day = (date: string, newFollowers: number | null) => ({
-    day: date,
-    impressions: 0,
-    engagements: 0,
-    newFollowers,
-  });
-
-  it("is the new followers minus the change in the count", () => {
-    expect(followSplit(base, 152, [])).toMatchObject({ followed: 152, unfollowed: 21 });
-  });
-
-  it("never goes below zero, and needs the count's change", () => {
-    expect(followSplit(base, 100, []).unfollowed).toBeNull();
-    expect(followSplit({ ...base, followerChange: null }, 152, []).unfollowed).toBeNull();
-    expect(followSplit(base, null, [])).toBe(base);
-  });
-
-  it("counts only the days the follower count was tracked when it started late", () => {
-    // October 2026: no sync between 23 Sep and 22 Oct, then +44 from 22 to 30 Oct.
-    const late = {
-      ...base,
-      followerChange: 44,
-      followerDays: 8,
-      followersFrom: "2026-10-22T09:52:21.549Z",
-    };
-    const days = [
-      day("2026-10-01", 80),
-      ...["23", "24", "25", "26", "27", "28", "29", "30"].map((d) => day(`2026-10-${d}`, 7)),
+describe("Technical report on a calendar month", () => {
+  it("reads the goal's trend inside the month, against the month before", async () => {
+    const { periodTrajectory, trajectoryStatement } = await import("@/lib/growth");
+    const point = (day: string, followers: number) => ({
+      capturedAt: `${day}T12:00:00.000Z`,
+      followers,
+    });
+    // September loses 7 a week; October 14 a week, from September's last sync.
+    const points = [
+      point("2026-09-02", 1100),
+      point("2026-09-09", 1093),
+      point("2026-09-16", 1086),
+      point("2026-09-23", 1079),
+      point("2026-09-30", 1072),
+      point("2026-10-07", 1058),
+      point("2026-10-14", 1044),
+      point("2026-10-21", 1030),
+      point("2026-10-28", 1016),
     ];
-    // 23–30 Oct: 56 joined, the count rose 44, so 12 left; 1 Oct's 80 is not counted.
-    expect(followSplit(late, 135, days)).toMatchObject({ followed: 135, unfollowed: 12 });
-    // A missing day would read as people leaving: left out instead.
-    expect(followSplit(late, 135, days.slice(0, -1)).unfollowed).toBeNull();
+    const october = {
+      since: "2026-09-30T18:30:00.000Z",
+      until: "2026-10-31T18:30:00.000Z",
+      name: "October",
+    };
+    const september = {
+      since: "2026-08-31T18:30:00.000Z",
+      until: "2026-09-30T18:30:00.000Z",
+      name: "September",
+    };
+    const reading = periodTrajectory(points, october, september, "follower_growth_rate", null)!;
+    expect(reading.ratePerWeek).toBe(-14);
+    expect(reading.period).toEqual({
+      name: "October",
+      previousName: "September",
+      previousRatePerWeek: -7,
+    });
+    expect(reading.trend).toBe("declining");
+    expect(reading.currentValue).toBe(1016);
+    expect(trajectoryStatement(reading)).toBe(
+      "follower growth rate is declining in October: -14 a week, against -7 a week in September (-84 since we started).",
+    );
+    // A month with fewer than two syncs has no reading.
+    expect(
+      periodTrajectory(
+        points,
+        { ...october, since: "2026-11-30T18:30:00.000Z", until: null },
+        null,
+        "x",
+        null,
+      ),
+    ).toBeNull();
   });
 });

@@ -31,6 +31,11 @@ export interface GrowthTrajectory {
   samples: number;
   /** Days the trailing window actually spans. */
   windowDays: number;
+  /**
+   * A period's reading (27 Nov 2026): the rate is the period's own and is
+   * compared with the period before. Absent on the trailing all-time reading.
+   */
+  period?: { name: string; previousName: string | null; previousRatePerWeek: number | null };
 }
 
 /** The metric each goal is judged on by default. Overridable per client (A.1). */
@@ -169,6 +174,72 @@ export function growthTrajectory(
   };
 }
 
+/**
+ * The points a period's reading rests on: its own syncs, plus the last sync
+ * before it when that is within four days, so a month runs from the end of
+ * the month before (the same rule as the reports' follower change).
+ */
+function periodPoints(
+  points: GrowthPoint[],
+  since: string | null,
+  until: string | null,
+): GrowthPoint[] {
+  const ordered = [...points].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
+  const inside = ordered.filter(
+    (point) => (!since || point.capturedAt >= since) && (!until || point.capturedAt < until),
+  );
+  if (!since) return inside;
+  const before = ordered.filter((point) => point.capturedAt < since).pop();
+  const near = before && Date.parse(since) - Date.parse(before.capturedAt) <= 4 * DAY_MS;
+  return near ? [before, ...inside] : inside;
+}
+
+/**
+ * The primary metric's trajectory WITHIN a period (27 Nov 2026), for the
+ * Technical report on a calendar month: the period's own weekly rate,
+ * classified against the period before's rather than against a trailing
+ * twelve weeks, and the value at the period's end. Null with fewer than two
+ * syncs in the period.
+ */
+export function periodTrajectory(
+  points: GrowthPoint[],
+  current: { since: string | null; until: string | null; name: string },
+  previous: { since: string | null; until: string | null; name: string } | null,
+  primaryMetric: string,
+  engagementStart?: string | null,
+): GrowthTrajectory | null {
+  const now = periodPoints(points, current.since, current.until);
+  if (now.length < 2) return null;
+  const before = previous ? periodPoints(points, previous.since, previous.until) : [];
+  const last = now[now.length - 1]!;
+  const ratePerWeek = slopePerDay(now) * 7;
+  const previousRate = before.length >= 2 ? slopePerDay(before) * 7 : null;
+  const ordered = [...points].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
+  const startAt = engagementStart ? Date.parse(engagementStart) : null;
+  const baseline =
+    (startAt ? ordered.find((p) => Date.parse(p.capturedAt) >= startAt) : undefined) ?? ordered[0]!;
+  const windowDays = Math.max(
+    0,
+    Math.round((Date.parse(last.capturedAt) - Date.parse(now[0]!.capturedAt)) / DAY_MS),
+  );
+  return {
+    primaryMetric,
+    currentValue: last.followers,
+    ratePerWeek: Math.round(ratePerWeek * 10) / 10,
+    ratePerMonth: Math.round(ratePerWeek * 4.33 * 10) / 10,
+    trend: classify(ratePerWeek, previousRate ?? ratePerWeek, last.followers),
+    sinceEngagementStart: last.followers - baseline.followers,
+    directional: now.length < THIN_TRAJECTORY || windowDays < 14,
+    samples: now.length,
+    windowDays,
+    period: {
+      name: current.name,
+      previousName: previous && previousRate !== null ? previous.name : null,
+      previousRatePerWeek: previousRate === null ? null : Math.round(previousRate * 10) / 10,
+    },
+  };
+}
+
 /** One plain sentence describing the trajectory. Used in the prompt and on screen. */
 export function trajectoryStatement(trajectory: GrowthTrajectory | null): string {
   if (!trajectory) return "No growth history stored yet.";
@@ -183,10 +254,18 @@ export function trajectoryStatement(trajectory: GrowthTrajectory | null): string
     trajectory.windowDays >= 28
       ? "over the last 4 weeks"
       : `over ${Math.max(1, trajectory.windowDays)} day${trajectory.windowDays > 1 ? "s" : ""}`;
-  const body =
-    `${trajectory.primaryMetric.replace(/_/g, " ")} is ${trajectory.trend}, ` +
-    `at ${signed(trajectory.ratePerWeek)} a week ${over} ` +
-    `(${signed(trajectory.sinceEngagementStart)} since we started)`;
+  const metric = trajectory.primaryMetric.replace(/_/g, " ");
+  const { period } = trajectory;
+  // A period's reading names the period and the one it is compared with.
+  const body = period
+    ? `${metric} is ${trajectory.trend} in ${period.name}: ${signed(trajectory.ratePerWeek)} a week` +
+      (period.previousRatePerWeek !== null && period.previousName
+        ? `, against ${signed(period.previousRatePerWeek)} a week in ${period.previousName}`
+        : "") +
+      ` (${signed(trajectory.sinceEngagementStart)} since we started)`
+    : `${metric} is ${trajectory.trend}, ` +
+      `at ${signed(trajectory.ratePerWeek)} a week ${over} ` +
+      `(${signed(trajectory.sinceEngagementStart)} since we started)`;
 
   return trajectory.directional
     ? `${body}. Only ${trajectory.samples} snapshots across ${trajectory.windowDays} days — directional, not a result.`

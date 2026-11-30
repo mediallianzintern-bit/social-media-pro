@@ -19,6 +19,7 @@ import { DAILY_CTA, closingLineFor } from "@/lib/script-families";
 import { workflowCta } from "@/lib/tool-workflow";
 
 import { ownerAccount } from "../apify/accounts";
+import { costOf } from "@/lib/ai-cost";
 import { recordPredictions, currentNiche } from "../predict";
 import {
   latestSnapshot,
@@ -805,7 +806,11 @@ export async function generateReaction(
     effort: "medium",
   });
   const raw = reactionSchema.parse(result.data);
-  const assembled = assembleReaction(raw, context);
+  const built = assembleReaction(raw, context);
+  // What the call cost, carried on the script (27 Nov 2026), for the
+  // Technical report's spend.
+  const usd = result.usage ? costOf(result.usage, result.model).usd : null;
+  const assembled = usd === null ? built : { ...built, costUsd: Number(usd.toFixed(6)) };
 
   // The claim the strategist read, kept on the source when the team left it
   // blank, so the next script from this clip starts from the same claim.

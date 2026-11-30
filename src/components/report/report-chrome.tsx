@@ -21,6 +21,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { PLATFORM_META } from "@/lib/platform-meta";
+import type { PlatformId } from "@/lib/analytics-types";
+import type { ClientReportPlatform } from "@/lib/report-types";
 import { REPORT_PERIOD_LABEL, REPORT_PERIODS } from "@/lib/report-types";
 import type { ReportSearch } from "@/lib/report-page";
 import { lastFullMonth, monthOptions } from "@/lib/report-periods";
@@ -217,6 +220,47 @@ export function ReportControls({
         <Download className="size-4" aria-hidden />
         Download PDF
       </Button>
+    </div>
+  );
+}
+
+/** The two reports, one at a time: the Instagram and LinkedIn reports are separate. */
+export function PlatformSwitch({
+  platforms,
+  current,
+  onChoose,
+}: {
+  platforms: ClientReportPlatform[];
+  current: PlatformId;
+  onChoose: (platform: PlatformId) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Account"
+      className="grid grid-cols-2 gap-2 rounded-xl border bg-card p-1.5 print:hidden"
+    >
+      {platforms.map((entry) => {
+        const active = entry.platform === current;
+        return (
+          <button
+            key={entry.platform}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChoose(entry.platform)}
+            className={cn(
+              "flex min-h-12 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors",
+              active
+                ? "bg-secondary text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <img src={`/logos/${entry.platform}.svg`} alt="" className="size-5" />
+            {PLATFORM_META[entry.platform].label} report
+          </button>
+        );
+      })}
     </div>
   );
 }

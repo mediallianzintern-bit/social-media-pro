@@ -25,7 +25,8 @@ import { currentStaffEmail } from "@/lib/session";
 import { PLATFORM_META } from "@/lib/platform-meta";
 import { trajectoryStatement } from "@/lib/growth";
 import type { ClientReportPlatform } from "@/lib/report-types";
-import { ReportControls, ReportSwitch } from "@/components/report/report-chrome";
+import { PlatformSwitch, ReportControls, ReportSwitch } from "@/components/report/report-chrome";
+import { WorkflowSection } from "@/components/report/workflow-section";
 import { reportSearch, useLightPrint } from "@/lib/report-page";
 
 export const Route = createFileRoute("/technical-report")({
@@ -57,9 +58,15 @@ export const Route = createFileRoute("/technical-report")({
  * to score, and this says exactly that instead of dressing up the directional
  * hit rate as an accuracy percentage.
  */
-function Accuracy({ report }: { report: ClientReportPlatform }) {
-  const { calibration } = report;
+function Accuracy({ report, periodName }: { report: ClientReportPlatform; periodName: string }) {
+  const { calibration, calibrationAll, workflow } = report;
   const hasScored = calibration.scored > 0;
+  // A period shows that period only (27 Nov 2026): scripts written in it,
+  // the ones that went live in it, and those measured so far. "All time" in
+  // the period choice gives the whole record.
+  const inPeriod = calibrationAll !== null;
+  const written = inPeriod && workflow ? workflow.current.scripts : calibration.made;
+  const live = inPeriod && workflow ? workflow.current.published : null;
 
   return (
     <Card>
@@ -71,14 +78,24 @@ function Accuracy({ report }: { report: ClientReportPlatform }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <span className="block">
-            <span className="block text-2xl font-bold tabular-nums">{calibration.made}</span>
-            <span className="text-xs text-muted-foreground">ideas suggested</span>
+            <span className="block text-2xl font-bold tabular-nums">{written}</span>
+            <span className="text-xs text-muted-foreground">
+              {inPeriod ? `scripts written in ${periodName}` : "ideas suggested"}
+            </span>
           </span>
+          {live !== null ? (
+            <span className="block">
+              <span className="block text-2xl font-bold tabular-nums">{live}</span>
+              <span className="text-xs text-muted-foreground">went live in {periodName}</span>
+            </span>
+          ) : null}
           <span className="block">
             <span className="block text-2xl font-bold tabular-nums">{calibration.scored}</span>
-            <span className="text-xs text-muted-foreground">filmed and measured</span>
+            <span className="text-xs text-muted-foreground">
+              {inPeriod ? "of those measured so far" : "filmed and measured"}
+            </span>
           </span>
           {calibration.calibrated ? (
             <span className="block">
@@ -97,8 +114,18 @@ function Accuracy({ report }: { report: ClientReportPlatform }) {
           )}
         </div>
 
+        {inPeriod && live !== null && live > calibration.scored ? (
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            A post is measured once it has had time to settle, so{" "}
+            {live - calibration.scored === 1 ? "one post" : `${live - calibration.scored} posts`}{" "}
+            from {periodName} {live - calibration.scored === 1 ? "is" : "are"} still waiting.
+          </p>
+        ) : null}
+
         {calibration.calibrated ? (
-          <p className="text-sm leading-relaxed text-muted-foreground">{calibration.note}</p>
+          inPeriod ? null : (
+            <p className="text-sm leading-relaxed text-muted-foreground">{calibration.note}</p>
+          )
         ) : (
           <div className="rounded-lg border border-dashed bg-muted/30 p-3">
             <p className="text-sm leading-relaxed">
@@ -107,7 +134,8 @@ function Accuracy({ report }: { report: ClientReportPlatform }) {
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               A predicted figure is only worth showing once it has been checked against enough real
               results to know it holds. Until then we report what each content lane is measured to
-              do, and nothing more. {calibration.note} Accuracy improves as we track more posts.
+              do, and nothing more.{inPeriod ? "" : ` ${calibration.note}`} Accuracy improves as we
+              track more posts.
             </p>
           </div>
         )}
@@ -116,15 +144,46 @@ function Accuracy({ report }: { report: ClientReportPlatform }) {
   );
 }
 
+/**
+ * "Did our advice move the goal?" for a chosen period (27 Nov 2026): its own
+ * weeks, counting the scripts that went live in each. A range under six
+ * weeks cannot hold three weeks of each kind, so it says what happened and
+ * what range would answer the question, instead of a comparison it cannot make.
+ */
+function goalInPeriod(report: ClientReportPlatform, periodName: string): string {
+  const score = report.goalScore!;
+  // Its own weeks already name what they cover ("In the 7 weeks containing…").
+  if (score.comparable) return score.statement;
+  const live = report.workflow?.current.published ?? 0;
+  const moved = report.followersGained;
+  const weeks = score.influencedWeeks + score.otherWeeks;
+  return (
+    `In ${periodName}, ${live === 1 ? "1 script" : `${live} scripts`} went live and followers ` +
+    `moved ${moved >= 0 ? "+" : ""}${moved.toLocaleString("en-US")}` +
+    (weeks
+      ? ` (${score.influencedWeeks} week${score.influencedWeeks === 1 ? "" : "s"} with a script live, ${score.otherWeeks} without)`
+      : "") +
+    ". Whether the advice moved the goal needs at least 3 weeks of each, so a longer period, such as the last 90 days or All time, answers it."
+  );
+}
+
 function PlatformSection({
   report,
   suggestions,
+  periodName,
+  previousName,
 }: {
   report: ClientReportPlatform;
   /** False for a client from Studio: no suggestions of ours to score yet. */
   suggestions: boolean;
+  /** "October", "the last 30 days" (27 Nov 2026). */
+  periodName: string;
+  /** "September", "the 30 days before"; null with nothing to compare. */
+  previousName: string | null;
 }) {
   const meta = PLATFORM_META[report.platform];
+  const before = (lane: string) =>
+    report.previousLanes?.find((entry) => entry.lane.toLowerCase() === lane.toLowerCase()) ?? null;
   const strongLanes = report.lanes
     .filter((lane) => !lane.directional && lane.medianVsMedian > 1)
     .sort((a, b) => b.medianVsMedian - a.medianVsMedian)
@@ -137,6 +196,15 @@ function PlatformSection({
         <span className="text-sm text-muted-foreground">@{report.handle}</span>
         <span className="text-xs text-muted-foreground">· {report.periodLabel}</span>
       </div>
+
+      {report.workflow ? (
+        <WorkflowSection
+          workflow={report.workflow}
+          platform={report.platform}
+          periodName={periodName}
+          previousName={previousName}
+        />
+      ) : null}
 
       {report.trajectory ? (
         <Card>
@@ -162,10 +230,16 @@ function PlatformSection({
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="pt-6">
+            {/* A period's reading shows the count at the period's end (27 Nov
+                2026): October's report says 10,871, not today's figure. */}
             <span className="block text-3xl font-bold tabular-nums">
-              {compactNumber(report.followers)}
+              {compactNumber(
+                report.trajectory?.period ? report.trajectory.currentValue : report.followers,
+              )}
             </span>
-            <span className="text-xs text-muted-foreground">followers</span>
+            <span className="text-xs text-muted-foreground">
+              {report.trajectory?.period ? `followers at the end of ${periodName}` : "followers"}
+            </span>
           </CardContent>
         </Card>
         <Card>
@@ -180,14 +254,31 @@ function PlatformSection({
               ) : null}
             </span>
             <span className="text-xs text-muted-foreground">
-              {report.periodDays ? `over ${report.periodDays} days tracked` : "no history yet"}
+              {report.periodDays
+                ? previousName
+                  ? `followers in ${periodName}`
+                  : `over ${report.periodDays} days tracked`
+                : "no history yet"}
             </span>
+            {previousName && report.previousFollowersGained !== null ? (
+              <span className="block text-xs text-muted-foreground">
+                {previousName}: {report.previousFollowersGained >= 0 ? "+" : ""}
+                {compactNumber(report.previousFollowersGained)}
+              </span>
+            ) : null}
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-6">
             <span className="block text-3xl font-bold tabular-nums">{report.postsTracked}</span>
-            <span className="text-xs text-muted-foreground">posts analysed</span>
+            <span className="text-xs text-muted-foreground">
+              posts analysed{previousName ? ` in ${periodName}` : ""}
+            </span>
+            {previousName && report.previousPostsTracked !== null ? (
+              <span className="block text-xs text-muted-foreground">
+                {previousName}: {report.previousPostsTracked}
+              </span>
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -226,6 +317,9 @@ function PlatformSection({
                   </Badge>
                   <span className="text-xs text-muted-foreground">
                     {lane.postCount} post{lane.postCount === 1 ? "" : "s"}
+                    {previousName && before(lane.lane)
+                      ? ` · ${previousName}: ${before(lane.lane)!.medianVsMedian.toFixed(1)}× on ${before(lane.lane)!.postCount}`
+                      : ""}
                   </span>
                 </li>
               ))}
@@ -246,10 +340,21 @@ function PlatformSection({
                   <span className="min-w-0 flex-1 truncate text-sm">
                     {post.caption.slice(0, 90) || "(no caption)"}
                   </span>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums">
-                    {compactNumber(
-                      post.insight?.reach || post.insight?.views || post.views || post.likes,
-                    )}
+                  {/* Which figure it is, said beside it (27 Nov 2026): reach where
+                      Instagram measured it, then views, then likes. */}
+                  <span className="shrink-0 text-sm tabular-nums">
+                    <span className="font-semibold">
+                      {compactNumber(
+                        post.insight?.reach || post.insight?.views || post.views || post.likes,
+                      )}
+                    </span>{" "}
+                    <span className="text-xs text-muted-foreground">
+                      {post.insight?.reach
+                        ? "reached"
+                        : post.insight?.views || post.views
+                          ? "views"
+                          : "likes"}
+                    </span>
                   </span>
                 </li>
               ))}
@@ -293,13 +398,13 @@ function PlatformSection({
             {/* The caveat travels with the number, never as a footnote
                 elsewhere — this is a correlation and must always read as one. */}
             <p className="text-sm leading-relaxed text-muted-foreground">
-              {report.goalScore.statement}
+              {report.goalScoreAll ? goalInPeriod(report, periodName) : report.goalScore.statement}
             </p>
           </CardContent>
         </Card>
       ) : null}
 
-      {suggestions ? <Accuracy report={report} /> : null}
+      {suggestions ? <Accuracy report={report} periodName={periodName} /> : null}
     </section>
   );
 }
@@ -314,7 +419,8 @@ function ReportPage() {
   // Suspense, not useQuery: a plain useQuery returns undefined on the server's
   // first pass, so SSR would render the empty state while the client rendered
   // the report — the two disagree and hydration fails.
-  const { period, from, to, month } = Route.useSearch();
+  const search = Route.useSearch();
+  const { period, from, to, month } = search;
   const navigate = useNavigate({ from: "/technical-report" });
   const { data } = useSuspenseQuery(reportQueryOptions({ period, from, to, month }));
   useLightPrint();
@@ -346,6 +452,9 @@ function ReportPage() {
     );
   }
 
+  const chosen =
+    data.platforms.find((entry) => entry.platform === search.platform) ?? data.platforms[0] ?? null;
+
   return (
     <main data-report className="mx-auto max-w-3xl space-y-10 px-4 py-10 sm:py-16 print:py-0">
       <header className="space-y-2">
@@ -357,8 +466,21 @@ function ReportPage() {
         <ReportControls
           search={{ period, from, to, month }}
           periodLabel={data.periodLabel}
-          onChoose={(search) => void navigate({ search })}
+          onChoose={(next) =>
+            void navigate({
+              search: { ...next, ...(search.platform ? { platform: search.platform } : {}) },
+            })
+          }
         />
+        {data.platforms.length > 1 && chosen ? (
+          <PlatformSwitch
+            platforms={data.platforms}
+            current={chosen.platform}
+            onChoose={(platform) =>
+              void navigate({ search: { ...search, platform }, replace: true })
+            }
+          />
+        ) : null}
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
           Technical performance report
         </h1>
@@ -366,7 +488,10 @@ function ReportPage() {
           For the team: how the numbers are worked out and how our advice has held up. Send the
           client the Performance report.
         </p>
-        <p className="text-sm font-medium">{data.periodLabel}</p>
+        <p className="text-sm font-medium">
+          {data.periodLabel}
+          {data.previousLabel ? ` · Compared with ${data.previousLabel}` : ""}
+        </p>
         {data.goal ? (
           <p className="text-sm font-medium">
             Goal: {data.goal.label}
@@ -377,7 +502,7 @@ function ReportPage() {
           </p>
         ) : null}
         <p className="text-sm text-muted-foreground">
-          {data.platforms.map((entry) => entry.displayName).join(" · ")} — generated{" "}
+          {chosen ? `${chosen.displayName} (@${chosen.handle})` : ""} — generated{" "}
           {dateTime(data.generatedAt)}
           {data.benchmarkedAgainst
             ? `, benchmarked against ${data.benchmarkedAgainst} accounts in the same field`
@@ -386,9 +511,17 @@ function ReportPage() {
         </p>
       </header>
 
-      {data.platforms.map((entry) => (
-        <PlatformSection key={entry.platform} report={entry} suggestions={data.suggestions} />
-      ))}
+      {/* One account at a time (27 Nov 2026): Instagram and LinkedIn are
+          separate reports here too, chosen with the switch above. */}
+      {chosen ? (
+        <PlatformSection
+          key={chosen.platform}
+          report={chosen}
+          suggestions={data.suggestions}
+          periodName={data.periodName}
+          previousName={data.previousName}
+        />
+      ) : null}
 
       <footer className="border-t pt-6">
         <p className="text-xs leading-relaxed text-muted-foreground">

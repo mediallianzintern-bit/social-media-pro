@@ -331,6 +331,11 @@ export async function refitCurrentNiche(platform: PlatformId): Promise<NicheMode
 export async function calibrationReport(
   platform: PlatformId,
   niche: string,
+  /**
+   * A reporting period (27 Nov 2026): only ideas suggested in it count as
+   * made, and only posts published in it as scored. Omitted, all time.
+   */
+  window?: { since: string | null; until: string | null },
 ): Promise<CalibrationReport> {
   const slug = nicheSlug(niche);
   const empty: CalibrationReport = {
@@ -344,13 +349,33 @@ export async function calibrationReport(
   };
 
   try {
-    const [predictions, outcomes, model] = await Promise.all([
+    const inWindow = (iso: string | null | undefined) =>
+      !window ||
+      (Boolean(iso) &&
+        (!window.since || iso! >= window.since) &&
+        (!window.until || iso! < window.until));
+    const [allPredictions, allOutcomes, model] = await Promise.all([
       readPredictions(platform).catch(() => []),
       readOutcomes(platform).catch(() => []),
       readNicheModel(platform, slug).catch(() => null),
     ]);
+    // A period: ideas suggested in it, and the posts published in it.
+    const predictions = window
+      ? allPredictions.filter((prediction) => inWindow(prediction.createdAt))
+      : allPredictions;
+    const outcomes = window
+      ? allOutcomes.filter((outcome) => inWindow(outcome.publishedAt ?? outcome.measuredAt))
+      : allOutcomes;
+    // Scored predictions in a period are those whose post went up in it,
+    // whenever the idea was suggested.
+    const scorable = window ? allPredictions : predictions;
 
-    if (!predictions.length) return { ...empty, calibrated: Boolean(model?.calibrated) };
+    if (!predictions.length && !(window && outcomes.length))
+      return {
+        ...empty,
+        calibrated: Boolean(model?.calibrated),
+        ...(window ? { note: "No suggestions were made or published in this period." } : {}),
+      };
 
     const byId = new Map(
       outcomes
@@ -359,7 +384,7 @@ export async function calibrationReport(
     );
 
     const samples: ScoredPrediction[] = [];
-    for (const prediction of predictions) {
+    for (const prediction of scorable) {
       const outcome = byId.get(prediction.suggestionId);
       if (!outcome || outcome.vsMedian == null) continue;
 
@@ -399,11 +424,12 @@ export async function calibrationReport(
       directionalHits,
       insideRange,
       calibrated: Boolean(model?.calibrated),
-      note:
-        model?.note ||
-        (samples.length
-          ? `${samples.length} of ${predictions.length} suggestions have been published and measured.`
-          : "Suggestions have been made but none has been published and measured yet."),
+      note: window
+        ? `${samples.length} published and measured in this period; ${predictions.length} suggested in it.`
+        : model?.note ||
+          (samples.length
+            ? `${samples.length} of ${predictions.length} suggestions have been published and measured.`
+            : "Suggestions have been made but none has been published and measured yet."),
       samples,
     };
   } catch (error) {

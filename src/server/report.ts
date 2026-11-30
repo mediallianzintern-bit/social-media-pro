@@ -40,12 +40,14 @@ import {
   DEFAULT_PRIMARY_METRIC,
   GOAL_LABEL,
   growthTrajectory,
+  periodTrajectory,
   type GrowthTrajectory,
 } from "@/lib/growth";
 import { goalScorecard } from "@/lib/goal-scorecard";
 import { followersIn, monthlyReview, type MonthlyReview } from "@/lib/monthly-review";
 import { istDay, periodWindow, previousWindow } from "@/lib/report-periods";
 import { withLinkedIn } from "@/lib/linkedin-review";
+import { workflowSummary } from "./workflow-report";
 import { readLinkedInAnalytics, readLinkedInDays, readLinkedInPeriod } from "./linkedin-analytics";
 import type { ReportRange } from "@/lib/report-types";
 import type { ClientReport, ClientReportPlatform, PeriodTotals } from "@/lib/report-types";
@@ -132,17 +134,25 @@ async function platformReport(
   // as an empty section, which reads to a client as a broken report.
   if (!snapshot) return null;
 
-  const calibration = forClient
-    ? {
-        made: 0,
-        scored: 0,
-        directionalHits: 0,
-        insideRange: 0,
-        calibrated: false,
-        note: "",
-        samples: [],
-      }
-    : await calibrationReport(platform, await currentNiche(platform).catch(() => platform));
+  const noCalibration = {
+    made: 0,
+    scored: 0,
+    directionalHits: 0,
+    insideRange: 0,
+    calibrated: false,
+    note: "",
+    samples: [],
+  };
+  const niche = forClient ? platform : await currentNiche(platform).catch(() => platform);
+  // All time, and (27 Nov 2026) the chosen period on its own, so a calendar
+  // month's Technical report scores that month's suggestions.
+  const [calibrationAll, calibrationPeriod] = forClient
+    ? [noCalibration, null]
+    : await Promise.all([
+        calibrationReport(platform, niche),
+        since ? calibrationReport(platform, niche, { since, until }) : Promise.resolve(null),
+      ]);
+  const calibration = calibrationPeriod ?? calibrationAll;
 
   // From the last sync before the period (when it is within four days), so a
   // month's change runs from the end of the month before: the same figure as
@@ -171,6 +181,20 @@ async function platformReport(
         })
       : null;
 
+  // The team's work in the period (27 Nov 2026), read before the goal's
+  // weeks below, which count the scripts that went live in it.
+  const workflow = forClient
+    ? null
+    : await workflowSummary(
+        platform,
+        { since, until },
+        before ? { since: before.since, until: before.until } : null,
+        allPosts,
+      ).catch((error: unknown) => {
+        console.error(`[report:${platform}] workflow not read:`, error);
+        return null;
+      });
+
   return {
     platform,
     monthly,
@@ -184,11 +208,28 @@ async function platformReport(
     topPosts: bestPosts(posts, 5),
     lanes: lanePerformance(posts),
     calibration,
-    trajectory: growthTrajectory(
-      allGrowth,
-      primaryMetric,
-      engagementStart,
-    ) as GrowthTrajectory | null,
+    calibrationAll: calibrationPeriod ? calibrationAll : null,
+    // A period's own trajectory against the period before (27 Nov 2026);
+    // "All time" keeps the trailing reading.
+    trajectory: (since
+      ? periodTrajectory(
+          allGrowth,
+          { since, until, name: window.name },
+          before ? { since: before.since, until: before.until, name: before.name } : null,
+          primaryMetric,
+          engagementStart,
+        )
+      : growthTrajectory(allGrowth, primaryMetric, engagementStart)) as GrowthTrajectory | null,
+    workflow,
+    previousLanes: before
+      ? lanePerformance(allPosts.filter((post) => inBefore(post.publishedAt)))
+      : null,
+    previousFollowersGained: before
+      ? followersIn(allGrowth, before.since, before.until).followerChange
+      : null,
+    previousPostsTracked: before
+      ? organicPosts(allPosts.filter((post) => inBefore(post.publishedAt))).length
+      : null,
     // A.5 — weeks containing a published suggestion, against the rest.
     eras: eras.map((era) => ({ startsAt: era.startsAt, label: era.label })),
     periodLabel,
@@ -199,17 +240,38 @@ async function platformReport(
           followersGained: followerChange(allGrowth.filter((point) => inBefore(point.capturedAt))),
         }
       : null,
-    goalScore: forClient
-      ? null
-      : goalScorecard(
-          allGrowth,
-          outcomes
-            .filter((row) => row.excludedReason == null)
-            .map((row) => row.publishedAt ?? row.measuredAt)
-            .filter((iso): iso is string => Boolean(iso)),
+    // The period's own weeks (27 Nov 2026), and all time beside them: a month
+    // holds four weeks, too few to compare on its own, so the all-time
+    // comparison stays as the context.
+    ...(() => {
+      if (forClient) return { goalScore: null, goalScoreAll: null };
+      const published = outcomes
+        .filter((row) => row.excludedReason == null)
+        .map((row) => row.publishedAt ?? row.measuredAt)
+        .filter((iso): iso is string => Boolean(iso));
+      const all = goalScorecard(allGrowth, published, primaryMetric, engagementStart);
+      if (!since) return { goalScore: all, goalScoreAll: null };
+      const inside = (iso: string) => iso >= since && (!until || iso < until);
+      const lead = allGrowth.filter((point) => point.capturedAt < since).pop();
+      const points = [
+        ...(lead && Date.parse(since) - Date.parse(lead.capturedAt) <= 4 * 86_400_000
+          ? [lead]
+          : []),
+        ...allGrowth.filter((point) => inside(point.capturedAt)),
+      ];
+      return {
+        // The period's weeks count the scripts that went live in them (the
+        // posts found for "I filmed this"), not only those measured so far:
+        // a measurement comes days after a post, so a week would read empty.
+        goalScore: goalScorecard(
+          points,
+          workflow ? workflow.publishedAt : published.filter(inside),
           primaryMetric,
           engagementStart,
         ),
+        goalScoreAll: all,
+      };
+    })(),
   };
 }
 
@@ -414,6 +476,7 @@ export async function loadReport(range: ReportRange = { period: "30d" }): Promis
     periodLabel: periodWindow(range).label,
     previousLabel: previousWindow(range)?.label ?? null,
     previousName: previousWindow(range)?.name ?? null,
+    periodName: periodWindow(range).name,
     monthly: periodWindow(range).monthly,
     goal: client
       ? {
@@ -449,6 +512,9 @@ export function forViewer(report: ClientReport, admin: boolean): ClientReport {
       ...entry,
       trajectory: null,
       goalScore: null,
+      goalScoreAll: null,
+      calibrationAll: null,
+      workflow: null,
       eras: [],
       calibration: {
         made: 0,

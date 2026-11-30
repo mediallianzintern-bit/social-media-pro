@@ -26,7 +26,7 @@ export interface ReportSearch {
  * (19 Nov 2026); a calendar month is YYYY-MM (26 Nov 2026).
  */
 export const reportSearch = z.object({
-  period: z.enum(["30d", "90d", "all", "month", "custom"]).catch("30d").default("30d"),
+  period: z.enum(["7d", "30d", "90d", "all", "month", "custom"]).catch("30d").default("30d"),
   month: z
     .string()
     .regex(/^\d{4}-\d{2}$/)
