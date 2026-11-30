@@ -35,20 +35,59 @@ export function Stat({
   label,
   pct,
   against,
+  detail,
 }: {
   value: string;
   label: string;
   pct?: number | null;
   against: string | null;
+  /** A line under the label, such as who followed and who left. */
+  detail?: ReactNode;
 }) {
   return (
     <Card>
       <CardContent className="flex flex-col pt-6">
         <span className="text-3xl font-bold tabular-nums">{value}</span>
         <span className="text-sm text-muted-foreground">{label}</span>
+        {detail}
         <Change pct={pct ?? null} against={against} />
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * "+30 new followers · −42 unfollowed" under the follower tile (30 Nov 2026):
+ * the people behind the net change. Nothing when neither side is known.
+ */
+export function FollowSplitLine({
+  followed,
+  unfollowed,
+  gainedWord,
+  lostWord,
+}: {
+  followed: number | null;
+  unfollowed: number | null;
+  gainedWord: string;
+  lostWord: string;
+}) {
+  if (followed === null && unfollowed === null) return null;
+  return (
+    <span className="mt-1 text-[13px] font-medium tabular-nums">
+      {followed !== null ? (
+        <span className={UP}>
+          +{num(followed)} {gainedWord}
+        </span>
+      ) : null}
+      {followed !== null && unfollowed !== null ? (
+        <span className="text-muted-foreground"> · </span>
+      ) : null}
+      {unfollowed !== null ? (
+        <span className={DOWN}>
+          −{num(unfollowed)} {lostWord}
+        </span>
+      ) : null}
+    </span>
   );
 }
 

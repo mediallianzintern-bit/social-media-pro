@@ -79,6 +79,16 @@ export interface Figures {
   averageViews: number | null;
   postsOver1000: number | null;
   postsUnder300: number | null;
+  /**
+   * People who started following in the period (30 Nov 2026): Instagram's own
+   * count, or LinkedIn's new followers. Null where it is not known.
+   */
+  followed: number | null;
+  /**
+   * People who left: Instagram's own unfollow count; on LinkedIn, which does
+   * not count them, the new followers minus the change in the follower count.
+   */
+  unfollowed: number | null;
 }
 
 export interface TopicStat {
@@ -348,6 +358,10 @@ function figuresOf(
     postsAt3x: reviewed.filter((row) => row.vsTypical !== null && row.vsTypical >= 3).length,
     postsUnderHalf: reviewed.filter((row) => row.vsTypical !== null && row.vsTypical < 0.5).length,
     ...viewSpread(list, basis),
+    // Filled in afterwards: Instagram's own count (server/report.ts), and
+    // LinkedIn's from its new followers (linkedin-review.ts).
+    followed: null,
+    unfollowed: null,
   };
 }
 

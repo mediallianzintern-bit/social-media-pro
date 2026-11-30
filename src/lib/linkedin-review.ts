@@ -13,7 +13,7 @@
 // Code only, from stored rows: no model call. The planning half of the
 // workbook (positioning, the 90-day plan, targets) is the team's writing.
 import { engagementsOf, median, type PostRecord } from "@/lib/analytics-types";
-import { num, titleOf, type MonthlyReview } from "@/lib/monthly-review";
+import { num, titleOf, type Figures, type MonthlyReview } from "@/lib/monthly-review";
 
 /** One LinkedIn day, as stored. */
 export interface LinkedInDay {
@@ -345,8 +345,45 @@ export function withLinkedIn(review: MonthlyReview, input: LinkedInInput): Month
     weekdays: weekdays(input.days, input.current, input.previous),
     topics: topics(nowPosts, thenPosts),
   };
-  return { ...review, linkedin, ...words(review, linkedin) };
+  const split = {
+    ...review,
+    current: followSplit(review.current, current.newFollowers, input.days),
+    previous: followSplit(review.previous, previous.newFollowers, input.days),
+  };
+  return { ...split, linkedin, ...words(split, linkedin) };
 }
+
+/**
+ * LinkedIn counts who started following but not who left (30 Nov 2026), so
+ * the people who left are the new followers minus the change in the follower
+ * count, over the same days. Where the count started late in the period (no
+ * LinkedIn sync between 23 Sep and 22 Oct 2026), only the new followers from
+ * the day after its first sync are counted, and `followersFrom` says so.
+ * Never below zero: a sync a day off can make the change exceed them.
+ */
+export function followSplit(figures: Figures, gained: number | null, days: LinkedInDay[]): Figures {
+  if (gained === null) return figures;
+  const out = { ...figures, followed: gained, unfollowed: null };
+  if (figures.followerChange === null) return out;
+  let joined = gained;
+  if (figures.followersFrom) {
+    if (figures.followerDays === null) return out;
+    const startMs = Date.parse(figures.followersFrom);
+    const first = istDate(startMs + DAY);
+    const last = istDate(startMs + figures.followerDays * DAY);
+    const rows = days.filter((row) => row.day >= first && row.day <= last);
+    // Every day in it, each with LinkedIn's count, or the gap would read as people leaving.
+    const expected = Math.round((Date.parse(last) - Date.parse(first)) / DAY) + 1;
+    if (rows.length < expected || rows.some((row) => row.newFollowers === null)) return out;
+    joined = rows.reduce((sum, row) => sum + (row.newFollowers ?? 0), 0);
+  }
+  const left = joined - figures.followerChange;
+  return left >= 0 ? { ...out, unfollowed: left } : out;
+}
+
+const DAY = 86_400_000;
+/** An instant's day in IST, as YYYY-MM-DD: LinkedIn's stored days. */
+const istDate = (ms: number) => new Date(ms + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 function words(
   review: MonthlyReview,
@@ -471,7 +508,7 @@ function words(
       sentence += `, against ${num(then.newFollowers)} in ${prev}`;
     sentence += now.newFollowersPerDay !== null ? ` (${num(now.newFollowersPerDay)} a day).` : ".";
     if (net !== null && now.newFollowers > 0 && net < now.newFollowers / 2)
-      sentence += ` But the follower count ${net >= 0 ? `rose by only ${num(net)}` : `fell by ${num(Math.abs(net))}`}${review.current.followersFrom ? " over the days it was tracked" : ""}, so some people also left: worth checking on LinkedIn's follower page.`;
+      sentence += ` But the follower count ${net >= 0 ? `rose by only ${num(net)}` : `fell by ${num(Math.abs(net))}`}${review.current.followersFrom ? " over the days it was tracked" : ""}, so ${review.current.unfollowed !== null ? `about ${num(review.current.unfollowed)} ${review.current.followersFrom ? "people left over those days" : "people also left"}` : "some people also left: worth checking on LinkedIn's follower page"}.`;
     changes.push(sentence);
     findings.push(sentence);
   }

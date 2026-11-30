@@ -23,6 +23,7 @@ import {
   Delta,
   DOWN,
   SectionCard,
+  FollowSplitLine,
   Stat,
   TableWrap,
   td,
@@ -117,6 +118,14 @@ function Summary({ review }: { review: MonthlyReview }) {
                 : "followers"
             }
             against={null}
+            detail={
+              <FollowSplitLine
+                followed={now.followed}
+                unfollowed={now.unfollowed}
+                gainedWord="new followers"
+                lostWord="unfollowed"
+              />
+            }
           />
           <Stat
             value={num(now.posts)}
@@ -184,7 +193,29 @@ function rowsFor(review: MonthlyReview): Row[] {
       format: num,
       kind: "diff",
     },
-    { label: "Follower change", pick: (f) => f.followerChange, format: signed, kind: "diff" },
+    {
+      label: "Follower change",
+      info: "The follower count at the end of the period against its start: new followers minus people who unfollowed.",
+      pick: (f) => f.followerChange,
+      format: signed,
+      kind: "diff",
+    },
+    // Instagram's own count, for Pritesh's account (his is the one Meta connection).
+    (review.current.followed !== null || review.previous.followed !== null) && {
+      label: "New followers",
+      info: "Instagram's own count of people who started following in the period. The last day or two can still be filling in.",
+      pick: (f) => f.followed,
+      format: num,
+      kind: "pct",
+    },
+    (review.current.unfollowed !== null || review.previous.unfollowed !== null) && {
+      label: "Unfollowed",
+      info: "Instagram's own count of people who unfollowed, or closed their account, in the period. Fewer is better.",
+      pick: (f) => f.unfollowed,
+      format: num,
+      kind: "pct",
+      better: "down",
+    },
     { label: "Posts published", pick: (f) => f.posts, format: num, kind: "diff" },
     { label: "Posts a week", pick: (f) => f.postsPerWeek, format: num, kind: "diff" },
     views && { label: "Total views", pick: (f) => f.totalViews, format: num, kind: "pct" },

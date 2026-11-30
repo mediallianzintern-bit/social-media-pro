@@ -12,6 +12,7 @@ import { InfoTip } from "@/components/dashboard/info-tip";
 import {
   Delta,
   SectionCard,
+  FollowSplitLine,
   Stat,
   TableWrap,
   td,
@@ -42,6 +43,12 @@ const signed = (value: number) =>
   `${value > 0 ? "+" : value < 0 ? "−" : ""}${num(Math.abs(value))}`;
 const dash = <span className="text-muted-foreground">—</span>;
 
+/** "since 22 Oct" where the follower count, and so the followers lost, started late. */
+const lostSince = (figures: Figures) =>
+  figures.unfollowed !== null && figures.followersFrom
+    ? `since ${shortDate(figures.followersFrom)}`
+    : null;
+
 export function LinkedInTiles({
   review,
   linkedin,
@@ -56,11 +63,23 @@ export function LinkedInTiles({
       <Stat
         value={review.current.followersEnd !== null ? num(review.current.followersEnd) : "—"}
         label={
-          now.newFollowers !== null
-            ? `followers (${num(now.newFollowers)} new in ${review.currentName})`
+          review.current.followerChange !== null
+            ? `followers (${signed(review.current.followerChange)} in ${review.currentName})`
             : "followers"
         }
         against={null}
+        detail={
+          <FollowSplitLine
+            followed={review.current.followed}
+            unfollowed={review.current.unfollowed}
+            gainedWord="gained"
+            lostWord={
+              review.current.followersFrom
+                ? `lost since ${shortDate(review.current.followersFrom)}`
+                : "lost"
+            }
+          />
+        }
       />
       <Stat
         value={num(now.impressions)}
@@ -93,6 +112,8 @@ interface Row {
   kind: DeltaKind;
   better?: "up" | "down" | "none";
   note?: string | null;
+  /** The same, under this period's figure. */
+  afterNote?: string | null;
 }
 
 function measuredNote(figures: LinkedInPostFigures): string | null {
@@ -133,11 +154,21 @@ export function LinkedInNumbers({
       kind: "diff",
     },
     {
-      label: "New followers",
+      label: "Followers gained",
       info: "LinkedIn's own count of people who started following in the period. It does not subtract anyone who left.",
       ...pick((a) => a.newFollowers),
       format: num,
       kind: "pct",
+    },
+    {
+      label: "Followers lost",
+      info: "LinkedIn does not count people who stop following, so this is the followers gained minus the change in the follower count over the same days. Where the count started late in the period, it covers only the days from then.",
+      ...own((f) => f.unfollowed),
+      format: num,
+      kind: "pct",
+      better: "down",
+      note: lostSince(review.previous),
+      afterNote: lostSince(review.current),
     },
     {
       label: "New followers per 1,000 impressions",
@@ -271,7 +302,12 @@ function RowsTable({ review, rows }: { review: MonthlyReview; rows: Row[] }) {
                   <span className="block text-[13px] text-muted-foreground">{row.note}</span>
                 ) : null}
               </td>
-              <td className={td}>{row.after === null ? dash : row.format(row.after)}</td>
+              <td className={td}>
+                {row.after === null ? dash : row.format(row.after)}
+                {row.afterNote ? (
+                  <span className="block text-[13px] text-muted-foreground">{row.afterNote}</span>
+                ) : null}
+              </td>
               <td className={td}>
                 <Delta
                   before={row.before}

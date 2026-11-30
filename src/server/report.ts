@@ -15,6 +15,7 @@ import {
   readClientCompetitors,
 } from "./clients/store";
 import { hasInstagramGraph } from "./graph/client";
+import { fetchFollowFlow } from "./graph/follows";
 import { ownerAccount } from "./apify/accounts";
 import { calibrationReport, currentNiche } from "./predict";
 import {
@@ -150,8 +151,10 @@ async function platformReport(
   const followersGained = followers.followerChange ?? 0;
   const periodDays = followers.followerDays ?? 0;
 
+  // Custom dates of any length get the same tabs as a month (30 Nov 2026):
+  // the single summary page left out the numbers, topics, posts and audience.
   const monthly =
-    window.monthly && before
+    (window.monthly || range.period === "custom") && before
       ? await monthlyFor({
           platform,
           forClient,
@@ -284,6 +287,8 @@ async function monthlyFor(input: {
     // period only when that period ended within the last few days.
     periodIsRecent: Date.now() - ends <= 3 * 86_400_000,
   });
+  if (platform === "instagram" && hasInstagramGraph() && !input.forClient)
+    return withFollowFlow(review, window, before);
   return platform === "linkedin"
     ? withLinkedInFigures(review, input, window, before).catch((error: unknown) => {
         console.error("[report:linkedin] LinkedIn figures unavailable:", error);
@@ -299,6 +304,39 @@ const linkedInDay = (ms: number) => {
 };
 
 /**
+ * A period as whole days in IST: `start` inclusive, `end` exclusive, the day
+ * after the last day touched, so "1–26 Oct" (ending mid-26 Oct, the same days
+ * as November so far) includes 26 Oct; for "up to now", tomorrow.
+ */
+const daySpan = (since: string, until: string | null) => ({
+  start: linkedInDay(Date.parse(since)),
+  end: linkedInDay((until ? Date.parse(until) - 1 : Date.now()) + 86_400_000),
+});
+
+/**
+ * Instagram's own count of who followed and who unfollowed in each period
+ * (30 Nov 2026), the same count as the dashboard's "+26 followed · −44
+ * unfollowed". Free: Instagram's API, asked when the report opens. Pritesh's
+ * alone, as his is the one Meta connection. Left out for a period further
+ * back than Instagram keeps (about a year).
+ */
+async function withFollowFlow(
+  review: MonthlyReview,
+  window: ReturnType<typeof periodWindow>,
+  before: NonNullable<ReturnType<typeof previousWindow>>,
+): Promise<MonthlyReview> {
+  const [now, then] = await Promise.all([
+    fetchFollowFlow(daySpan(window.since!, window.until)).catch(() => null),
+    fetchFollowFlow(daySpan(before.since!, before.until)).catch(() => null),
+  ]);
+  const add = (figures: MonthlyReview["current"], flow: typeof now) =>
+    flow && !flow.capped
+      ? { ...figures, followed: flow.followed, unfollowed: flow.unfollowed }
+      : figures;
+  return { ...review, current: add(review.current, now), previous: add(review.previous, then) };
+}
+
+/**
  * LinkedIn's own figures for both periods (26 Nov 2026): stored days, each
  * post's impressions, and members reached, which LinkedIn is asked for once
  * per period a day (free; cached, as the LinkedIn page does). Without a
@@ -312,15 +350,8 @@ async function withLinkedInFigures(
 ): Promise<MonthlyReview> {
   const days = await readLinkedInDays();
   if (!days.length) return review;
-  const span = (since: string, until: string | null) => ({
-    start: linkedInDay(Date.parse(since)),
-    // Exclusive: the day after the last day touched, so "1–26 Oct" (ending
-    // mid-26 Oct, the same days as November so far) includes 26 Oct; for
-    // "up to now", tomorrow.
-    end: linkedInDay((until ? Date.parse(until) - 1 : Date.now()) + 86_400_000),
-  });
-  const current = span(window.since!, window.until);
-  const previous = span(before.since!, before.until);
+  const current = daySpan(window.since!, window.until);
+  const previous = daySpan(before.since!, before.until);
   const [nowReach, thenReach, analytics] = await Promise.all([
     readLinkedInPeriod(current).catch(() => null),
     readLinkedInPeriod(previous).catch(() => null),

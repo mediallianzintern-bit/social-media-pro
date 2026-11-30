@@ -377,7 +377,7 @@ function ReportPage() {
             </h1>
             <p className="text-sm font-medium">
               {entry.displayName} (@{entry.handle}) · {data.periodLabel}
-              {data.monthly && data.previousLabel
+              {entry.monthly && data.previousLabel
                 ? ` · Compared with ${data.previousLabel}${excluded ? ` (excluding ${excluded} breakout ${excluded === 1 ? "post" : "posts"})` : ""}`
                 : ""}
             </p>

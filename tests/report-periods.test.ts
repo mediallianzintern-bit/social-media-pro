@@ -13,7 +13,8 @@ import type { PostRecord } from "@/lib/analytics-types";
 import { followerChange, periodTotals, previousWindow } from "@/server/report";
 import { monthOptions, periodWindow } from "@/lib/report-periods";
 import { monthlyReview, titleOf } from "@/lib/monthly-review";
-import { withLinkedIn } from "@/lib/linkedin-review";
+import { followSplit, withLinkedIn } from "@/lib/linkedin-review";
+import type { Figures } from "@/lib/monthly-review";
 
 const post = (over: Partial<PostRecord>): PostRecord => ({
   platform: "instagram",
@@ -55,7 +56,10 @@ describe("Performance report figures", () => {
     const custom = previousWindow({ period: "custom", from: "2026-10-05", to: "2026-11-04" }, now)!;
     expect(custom.label).toBe("the 31 days before");
     expect(previousWindow({ period: "all" }, now)).toBeNull();
-    expect(previousWindow({ period: "custom", from: "2026-10-01" }, now)).toBeNull();
+    // Left open, it runs to now and is compared with the same days just before.
+    const open = previousWindow({ period: "custom", from: "2026-11-16" }, now)!;
+    expect(open.label).toBe("the 10 days before");
+    expect(open.until).toBe("2026-11-15T18:30:00.000Z");
   });
 
   it("says nothing about a follower change without two syncs", () => {
@@ -411,5 +415,49 @@ describe("Who sees the Technical performance report", () => {
       followers: 10,
     });
     expect(other.platforms[0]!.calibration.made).toBe(0);
+  });
+});
+
+describe("Followers gained and lost on LinkedIn", () => {
+  const base = {
+    followerChange: 131,
+    followerDays: 29,
+    followersFrom: null,
+    followed: null,
+    unfollowed: null,
+  } as unknown as Figures;
+  const day = (date: string, newFollowers: number | null) => ({
+    day: date,
+    impressions: 0,
+    engagements: 0,
+    newFollowers,
+  });
+
+  it("is the new followers minus the change in the count", () => {
+    expect(followSplit(base, 152, [])).toMatchObject({ followed: 152, unfollowed: 21 });
+  });
+
+  it("never goes below zero, and needs the count's change", () => {
+    expect(followSplit(base, 100, []).unfollowed).toBeNull();
+    expect(followSplit({ ...base, followerChange: null }, 152, []).unfollowed).toBeNull();
+    expect(followSplit(base, null, [])).toBe(base);
+  });
+
+  it("counts only the days the follower count was tracked when it started late", () => {
+    // October 2026: no sync between 23 Sep and 22 Oct, then +44 from 22 to 30 Oct.
+    const late = {
+      ...base,
+      followerChange: 44,
+      followerDays: 8,
+      followersFrom: "2026-10-22T09:52:21.549Z",
+    };
+    const days = [
+      day("2026-10-01", 80),
+      ...["23", "24", "25", "26", "27", "28", "29", "30"].map((d) => day(`2026-10-${d}`, 7)),
+    ];
+    // 23–30 Oct: 56 joined, the count rose 44, so 12 left; 1 Oct's 80 is not counted.
+    expect(followSplit(late, 135, days)).toMatchObject({ followed: 135, unfollowed: 12 });
+    // A missing day would read as people leaving: left out instead.
+    expect(followSplit(late, 135, days.slice(0, -1)).unfollowed).toBeNull();
   });
 });

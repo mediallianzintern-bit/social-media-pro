@@ -205,8 +205,8 @@ export function periodWindow(range: ReportRange, now = Date.now()): PeriodWindow
 }
 
 /**
- * The period a report is compared with. Null for "All time" and an
- * open-ended custom period, which have nothing before them of the same kind.
+ * The period a report is compared with. Null for "All time", which has
+ * nothing before it.
  */
 export function previousWindow(range: ReportRange, now = Date.now()): Window | null {
   const current = periodWindow(range, now);
@@ -240,7 +240,8 @@ export function previousWindow(range: ReportRange, now = Date.now()): Window | n
     };
   }
 
-  if (range.period === "custom" && !current.until) return null;
+  // Custom dates left open ("To" empty) run to now, like "Last 30 days", and
+  // are compared with the same number of days just before (30 Nov 2026).
   const length = (current.until ? Date.parse(current.until) : now) - start;
   if (!(length > 0)) return null;
   const days = Math.round(length / DAY_MS);
