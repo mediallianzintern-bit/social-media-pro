@@ -5,7 +5,7 @@
 // None of the controls print: the PDF a client receives is the report alone.
 import { Link } from "@tanstack/react-router";
 import { CalendarRange, Download } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,11 +99,15 @@ export function ReportControls({
   const [draftFrom, setDraftFrom] = useState(from ?? "");
   const [draftTo, setDraftTo] = useState(to ?? "");
   const [customOpen, setCustomOpen] = useState(false);
+  // "Custom dates…" opens its picker only once the dropdown has closed: the
+  // dropdown hands focus back to its button as it closes, and a picker already
+  // open would take that as a click outside and close straight away.
+  const customPending = useRef(false);
   const value = choiceOf(search, lastFullMonth());
 
   const choose = (next: string) => {
     if (next === CUSTOM) {
-      setCustomOpen(true);
+      customPending.current = true;
       return;
     }
     if (next.startsWith("month:")) onChoose({ period: "month", month: next.slice(6) });
@@ -129,7 +133,14 @@ export function ReportControls({
                   </span>
                 )}
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                onCloseAutoFocus={(event) => {
+                  if (!customPending.current) return;
+                  customPending.current = false;
+                  event.preventDefault();
+                  setCustomOpen(true);
+                }}
+              >
                 {REPORT_PERIODS.map((option) => (
                   <SelectItem key={option} value={option} className="min-h-10">
                     {REPORT_PERIOD_LABEL[option]}
@@ -149,7 +160,16 @@ export function ReportControls({
                   ))}
                 </SelectGroup>
                 <SelectSeparator />
-                <SelectItem value={CUSTOM} className="min-h-10">
+                <SelectItem
+                  value={CUSTOM}
+                  className="min-h-10"
+                  // Picking it again while it is already chosen changes no value,
+                  // so mark it here too.
+                  onPointerUp={() => (customPending.current = true)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") customPending.current = true;
+                  }}
+                >
                   Custom dates…
                 </SelectItem>
               </SelectContent>
