@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
+import { NewVersionReload } from "@/components/dashboard/new-version-reload";
 import { dateTime, fullNumber, TIME_ZONE } from "@/lib/format";
 import {
   LANE_METRIC_LABEL,
@@ -93,6 +94,7 @@ function LaneReportGate() {
   return (
     <>
       <ActivityHeartbeat />
+      <NewVersionReload />
       <LaneReportPage />
     </>
   );

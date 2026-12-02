@@ -22,4 +22,17 @@ export default defineConfig({
     // verified: the Vercel build writes maxDuration 300 into .vc-config.json.
     vercel: { functions: { maxDuration: 300 } },
   },
+  // This build's id, baked into the browser's code and the server's alike
+  // (2 Dec 2026): a tab still running an older build sees the server's id
+  // differ, and its next page change loads the new build in full
+  // (components/dashboard/new-version-reload.tsx).
+  vite: {
+    define: {
+      __APP_BUILD__: JSON.stringify(
+        process.env["VERCEL_GIT_COMMIT_SHA"] ||
+          process.env["VERCEL_DEPLOYMENT_ID"] ||
+          `build-${Date.now()}`,
+      ),
+    },
+  },
 });

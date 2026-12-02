@@ -28,6 +28,7 @@ import type { ClientReportPlatform } from "@/lib/report-types";
 import { PlatformSwitch, ReportControls, ReportSwitch } from "@/components/report/report-chrome";
 import { WorkflowSection } from "@/components/report/workflow-section";
 import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
+import { NewVersionReload } from "@/components/dashboard/new-version-reload";
 import { reportSearch, useLightPrint } from "@/lib/report-page";
 
 export const Route = createFileRoute("/technical-report")({
@@ -416,6 +417,7 @@ function ReportGate() {
   return (
     <>
       <ActivityHeartbeat />
+      <NewVersionReload />
       <ReportPage />
     </>
   );

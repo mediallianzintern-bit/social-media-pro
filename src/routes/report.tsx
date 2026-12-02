@@ -29,6 +29,7 @@ import { reportSearch, useLightPrint } from "@/lib/report-page";
 import { GoToLogin } from "@/components/auth/go-to";
 import { BackButton } from "@/components/nav/back-button";
 import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
+import { NewVersionReload } from "@/components/dashboard/new-version-reload";
 import { viewsOf, type ContentFormat, type PostRecord } from "@/lib/analytics-types";
 import { reportQueryOptions } from "@/lib/analytics.functions";
 import { compactNumber, dateTime, shortDate } from "@/lib/format";
@@ -281,6 +282,7 @@ function ReportGate() {
   return (
     <>
       <ActivityHeartbeat />
+      <NewVersionReload />
       <ReportPage />
     </>
   );

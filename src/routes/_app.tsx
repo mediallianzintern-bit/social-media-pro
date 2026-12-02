@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { AppShell } from "@/components/dashboard/app-shell";
 import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
+import { NewVersionReload } from "@/components/dashboard/new-version-reload";
 import { TRACKING_PATHS } from "@/lib/service-level";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { dashboardQueryOptions } from "@/lib/analytics.functions";
@@ -65,6 +66,7 @@ function AppLayout() {
   return (
     <>
       <ActivityHeartbeat />
+      <NewVersionReload />
       <SignedInLayout staffEmail={staffEmail} />
     </>
   );
