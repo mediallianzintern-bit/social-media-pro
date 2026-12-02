@@ -3,7 +3,14 @@
 // Kept out of the server so the scorecard can state the same thresholds the
 // server enforces: "blocked after 3 measured tries with at most 1 hit" should
 // read identically on screen and in the code that does the blocking.
-import { CTA_LABEL, HOOK_LABEL, LENGTH_LABEL, type ScriptFeatures } from "@/lib/script-features";
+import {
+  classifyHook,
+  CTA_LABEL,
+  HOOK_LABEL,
+  LENGTH_LABEL,
+  type HookType,
+  type ScriptFeatures,
+} from "@/lib/script-features";
 import type {
   BlockedPattern,
   OutcomeGroup,
@@ -171,8 +178,42 @@ export function blockReason(
           ? norm(idea.winningTrait)
           : idea.hookType;
     if (value && value === pattern.value) {
-      return `${pattern.kind === "hookType" ? "hook type" : pattern.kind} "${pattern.value}" is blocked (${pattern.hits}/${pattern.measured} hits)`;
+      return pattern.kind === "hookType"
+        ? blockedOpeningReason(pattern)
+        : `${pattern.kind} "${pattern.value}" is blocked (${pattern.hits}/${pattern.measured} hits)`;
     }
   }
   return null;
+}
+
+/** What to write instead of a blocked kind of opening, for the model and the team. */
+const OPENING_INSTEAD: Partial<Record<HookType, string>> = {
+  question: "open with a statement, with no question mark in the first sentence",
+  number: "open without a number or statistic in the first sentence",
+  direct_address: "open without addressing the viewer as \u201cyou\u201d",
+  contrarian: "open without a negation (not, never, stop, wrong\u2026)",
+  story: "open without a personal story (I\u2026, when I\u2026, last week\u2026)",
+};
+
+/**
+ * Why a kind of opening is blocked, in words the team can read and the model
+ * can act on (2 Dec 2026). It replaced `hook type "question" is blocked (1/4
+ * hits)`, which the team read as an error and the model, given it back on the
+ * second try, did not fix.
+ */
+export function blockedOpeningReason(pattern: BlockedPattern): string {
+  const label = HOOK_LABEL[pattern.value as HookType] ?? `opens as "${pattern.value}"`;
+  const instead = OPENING_INSTEAD[pattern.value as HookType] ?? "open in a different way";
+  return (
+    `the hook ${label.charAt(0).toLowerCase()}${label.slice(1)}, and only ${pattern.hits} of ` +
+    `${pattern.measured} measured scripts that opened this way beat the account's median, so ` +
+    `that opening is blocked; ${instead}`
+  );
+}
+
+/** The block a hook runs into, by the same reading of it the loop measures; null when none. */
+export function blockedOpening(hook: string, blocked: BlockedPattern[]): BlockedPattern | null {
+  if (!hook.trim()) return null;
+  const type = classifyHook(hook);
+  return blocked.find((pattern) => pattern.kind === "hookType" && pattern.value === type) ?? null;
 }

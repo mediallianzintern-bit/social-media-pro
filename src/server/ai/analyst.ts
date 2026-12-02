@@ -69,9 +69,9 @@ import { goalReadFor, laneExpectations, type LaneExpectation } from "@/lib/predi
 import { trajectoryStatement, type GrowthGoal, type GrowthTrajectory } from "@/lib/growth";
 import type { GoalScorecard } from "@/lib/goal-scorecard";
 import { classifyHook } from "@/lib/script-features";
-import { isOpeningPair } from "@/lib/hook-variants";
+import { isOpeningPair, withChosenHook } from "@/lib/hook-variants";
 import { writtenHookIssue } from "@/lib/written-hook-check";
-import { blockReason } from "@/lib/loop";
+import { blockedOpening, blockedOpeningReason, blockReason } from "@/lib/loop";
 import type { SourceItem } from "@/lib/sources";
 import type { BlockedPattern } from "@/lib/analytics-types";
 import type {
@@ -1469,6 +1469,38 @@ export function closingCta(
 /** A LinkedIn hook as the post holds it: trimmed, one newline between headline and subheadline. */
 const onePairLine = (hook: string) => hook.trim().replace(/[ \t]*\n\s*/g, "\n");
 
+/** The kinds of opening the loop has blocked, for the rewrite's brief; "" when none. */
+function blockedOpeningsNote(blocked: BlockedPattern[]): string {
+  const openings = blocked.filter((pattern) => pattern.kind === "hookType");
+  if (!openings.length) return "";
+  return [
+    "OPENINGS BLOCKED ON THIS ACCOUNT (measured on past scripts; a script whose hook or alternative hooks open like this is discarded):",
+    ...openings.map((pattern) => `- ${blockedOpeningReason(pattern)}`),
+  ].join("\n");
+}
+
+/**
+ * The idea with `hook` as its hook: the script's opening line (shot 1, or the
+ * post's first line) rewritten to it, and every alternative that is itself
+ * blocked dropped, so the team is not offered one back.
+ */
+export function promoteHook(
+  idea: ContentIdea,
+  hook: string,
+  blocked: BlockedPattern[],
+): ContentIdea {
+  const swapped: ContentIdea = { ...withChosenHook({ ...idea, chosenHook: hook }), hook };
+  delete swapped.chosenHook;
+  // Styles are keyed by the old hook's text, and no longer describe these.
+  delete swapped.hookStyles;
+  const altHooks = (idea.altHooks ?? []).filter(
+    (other) => other !== hook && !blockedOpening(other, blocked),
+  );
+  if (altHooks.length) swapped.altHooks = altHooks;
+  else delete swapped.altHooks;
+  return swapped;
+}
+
 export function finalizeIdeas(
   data: unknown,
   options: {
@@ -1518,7 +1550,7 @@ export function finalizeIdeas(
           searchQuery: raw.source.searchQuery,
         };
 
-    const idea: ContentIdea = {
+    let idea: ContentIdea = {
       id: raw.id,
       format: raw.format,
       title: raw.title,
@@ -1577,6 +1609,22 @@ export function finalizeIdeas(
           ),
       ),
     };
+
+    // A blocked kind of opening is not worth losing the whole script over
+    // (2 Dec 2026): a reel on OpenAI's festive campaign was discarded twice
+    // because both drafts opened with a question. Where one of the script's
+    // own alternative hooks opens another way, it becomes the hook, and the
+    // script's first line with it; only when none does is the idea dropped.
+    const opening = blockedOpening(idea.hook, blocked);
+    const alternative = opening
+      ? (idea.altHooks ?? []).find((hook) => !blockedOpening(hook, blocked))
+      : undefined;
+    if (alternative) {
+      console.info(
+        `[ai:${options.platform}] "${idea.title}": hook swapped for an alternative, because ${blockedOpeningReason(opening!)}`,
+      );
+      idea = promoteHook(idea, alternative, blocked);
+    }
 
     // The loop's blocks, enforced here rather than trusted to the prompt: a
     // blocked lane is already absent from the schema, and a blocked trait or
@@ -1733,11 +1781,17 @@ Write it again and make sure each of these is fixed. Everything else above still
     platform,
     result.data,
     sources,
-    // The team's approvals and rejections too, so the rewrite does not undo them.
-    [reads.filmed, reads.scriptFeedback, reads.filmedScripts].filter(Boolean).join("\n\n"),
+    // The team's approvals and rejections too, so the rewrite does not undo them;
+    // and the openings the loop has blocked (2 Dec 2026), because the rewrite
+    // did not know of them and turned hooks into the questions the final
+    // check then discarded.
+    [reads.filmed, reads.scriptFeedback, reads.filmedScripts, blockedOpeningsNote(request.blocked)]
+      .filter(Boolean)
+      .join("\n\n"),
     reads.filmedRules ?? NO_RULES,
     extra.deadline,
     toneReferences,
+    request.blocked,
   );
   if (review.reviewed || review.failed) {
     console.info(

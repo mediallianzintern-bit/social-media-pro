@@ -42,6 +42,8 @@ import { isAiToolWorkflowLane, toolWorkflowIssues, toolWorkflowPrompt } from "./
 import { workflowCtaIssue } from "@/lib/tool-workflow";
 import { HYPOTHETICAL_OPENER, hookIssue } from "@/lib/hook-check";
 import { NO_RULES, type LearnedRules } from "@/lib/reel-learning-types";
+import type { BlockedPattern } from "@/lib/analytics-types";
+import { blockedOpening, blockedOpeningReason } from "@/lib/loop";
 import { HOOK_TYPE_LABEL, hookTypeOf } from "@/lib/reel-parts";
 import {
   DASHBOARD_HANDOVER,
@@ -463,6 +465,8 @@ function problemsOf(
   subject: string,
   rules: LearnedRules = NO_RULES,
   research?: StoryResearch,
+  /** The loop's blocks (lib/loop.ts): a hook opening one of these ways is discarded later. */
+  blocked: BlockedPattern[] = [],
 ): string[] {
   const problems: string[] = [];
   const count = bodyWords(review, lane, subject);
@@ -621,12 +625,16 @@ function problemsOf(
     });
     if (issue) problems.push(issue);
     // A kind of hook that has kept losing on filmed reels is not written again.
-    const blocked = rules.blockedHookTypes.find((rule) => rule.type === hookTypeOf(hook));
-    if (blocked) {
+    const lost = rules.blockedHookTypes.find((rule) => rule.type === hookTypeOf(hook));
+    if (lost) {
       problems.push(
-        `the hook "${hook}" is a ${HOOK_TYPE_LABEL[blocked.type].toLowerCase()} opening, which lost on ${blocked.reels} filmed reels (median ${blocked.medianRatio.toFixed(2)}x typical views); use a different kind of opening`,
+        `the hook "${hook}" is a ${HOOK_TYPE_LABEL[lost.type].toLowerCase()} opening, which lost on ${lost.reels} filmed reels (median ${lost.medianRatio.toFixed(2)}x typical views); use a different kind of opening`,
       );
     }
+    // The same kind of block from every measured script (2 Dec 2026), which
+    // the final check discards on: caught here, the rewrite can still fix it.
+    const opening = blockedOpening(hook, blocked);
+    if (opening) problems.push(`"${hook}": ${blockedOpeningReason(opening)}`);
   }
   const said = [review.hook, ...review.altHooks, ...review.shots.map((shot) => shot.voiceover)];
   if (said.some((line) => line.includes("!"))) {
@@ -724,6 +732,8 @@ export async function reviewDrafts(
   deadline?: number,
   /** His posted reels, for how he sounds: the same ones the writer was given. */
   toneReferences: ToneReference[] = [],
+  /** The loop's blocks, so a blocked opening is rewritten rather than discarded later. */
+  blocked: BlockedPattern[] = [],
 ): Promise<{ data: unknown; cost: GenerationCost | undefined; reviewed: number; failed: number }> {
   const ideas = (data as { ideas?: unknown })?.ideas;
   if (platform !== "instagram" || !reviewEnabled() || !Array.isArray(ideas)) {
@@ -773,6 +783,7 @@ export async function reviewDrafts(
             `${String(idea["title"] ?? "")} ${String(idea["angle"] ?? "")}`,
             rules,
             researchFor(idea, sources),
+            blocked,
           );
           console.info(
             `[ai:review] "${String(idea["title"])}" round ${round + 1}: ` +

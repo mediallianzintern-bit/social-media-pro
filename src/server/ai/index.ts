@@ -873,7 +873,8 @@ export async function generateMore(
       const second = await write(reasons);
       result = {
         ...second,
-        dropped: second.ideas.length ? [] : [...result.dropped, ...second.dropped],
+        // The two tries often fail the same way: each reason once.
+        dropped: second.ideas.length ? [] : [...new Set([...result.dropped, ...second.dropped])],
         cost: addCosts(result.cost, second.cost),
       };
     }
@@ -950,7 +951,7 @@ export async function generateMore(
       ? {}
       : {
           reason: result.dropped.length
-            ? `The idea was discarded: ${result.dropped.join("; ")}`
+            ? `No script was saved: ${result.dropped.join("; ")}. Press the button again to write it once more.`
             : "The model returned no idea.",
         }),
   };
