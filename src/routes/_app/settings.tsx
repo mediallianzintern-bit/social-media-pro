@@ -11,6 +11,7 @@ import { ArrowRight, LogOut, Moon, Sun } from "lucide-react";
 
 import { ActiveAccounts } from "@/components/dashboard/active-accounts";
 import { ErasPanel } from "@/components/dashboard/eras-panel";
+import { TeamActivity } from "@/components/dashboard/team-activity";
 import { TeamRoles } from "@/components/dashboard/team-roles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,6 +55,9 @@ function SettingsPage() {
       </Card>
 
       <TeamRoles />
+
+      {/* Admins only; renders nothing for anyone else. */}
+      <TeamActivity />
 
       <ActiveAccounts />
 

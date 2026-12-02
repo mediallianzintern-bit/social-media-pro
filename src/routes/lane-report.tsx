@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
 import { dateTime, fullNumber, TIME_ZONE } from "@/lib/format";
 import {
   LANE_METRIC_LABEL,
@@ -89,7 +90,12 @@ export const Route = createFileRoute("/lane-report")({
 function LaneReportGate() {
   const { staffEmail, returnTo } = Route.useRouteContext();
   if (!staffEmail) return <GoToLogin returnTo={returnTo} />;
-  return <LaneReportPage />;
+  return (
+    <>
+      <ActivityHeartbeat />
+      <LaneReportPage />
+    </>
+  );
 }
 
 /**

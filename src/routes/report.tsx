@@ -28,6 +28,7 @@ import { change, FORMAT_NAME, plural } from "@/lib/report-format";
 import { reportSearch, useLightPrint } from "@/lib/report-page";
 import { GoToLogin } from "@/components/auth/go-to";
 import { BackButton } from "@/components/nav/back-button";
+import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
 import { viewsOf, type ContentFormat, type PostRecord } from "@/lib/analytics-types";
 import { reportQueryOptions } from "@/lib/analytics.functions";
 import { compactNumber, dateTime, shortDate } from "@/lib/format";
@@ -277,7 +278,12 @@ function PlatformSection({
 function ReportGate() {
   const { staffEmail, returnTo } = Route.useRouteContext();
   if (!staffEmail) return <GoToLogin returnTo={returnTo} />;
-  return <ReportPage />;
+  return (
+    <>
+      <ActivityHeartbeat />
+      <ReportPage />
+    </>
+  );
 }
 
 /** The note under each report: what its figures are, per platform. */

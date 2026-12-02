@@ -27,6 +27,7 @@ import { trajectoryStatement } from "@/lib/growth";
 import type { ClientReportPlatform } from "@/lib/report-types";
 import { PlatformSwitch, ReportControls, ReportSwitch } from "@/components/report/report-chrome";
 import { WorkflowSection } from "@/components/report/workflow-section";
+import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
 import { reportSearch, useLightPrint } from "@/lib/report-page";
 
 export const Route = createFileRoute("/technical-report")({
@@ -412,7 +413,12 @@ function PlatformSection({
 function ReportGate() {
   const { staffEmail, returnTo } = Route.useRouteContext();
   if (!staffEmail) return <GoToLogin returnTo={returnTo} />;
-  return <ReportPage />;
+  return (
+    <>
+      <ActivityHeartbeat />
+      <ReportPage />
+    </>
+  );
 }
 
 function ReportPage() {

@@ -3,6 +3,7 @@ import { Info } from "lucide-react";
 import { z } from "zod";
 
 import { AppShell } from "@/components/dashboard/app-shell";
+import { ActivityHeartbeat } from "@/components/dashboard/activity-heartbeat";
 import { TRACKING_PATHS } from "@/lib/service-level";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { dashboardQueryOptions } from "@/lib/analytics.functions";
@@ -61,7 +62,12 @@ export const Route = createFileRoute("/_app")({
 function AppLayout() {
   const { staffEmail, returnTo } = Route.useRouteContext();
   if (!staffEmail) return <GoToLogin returnTo={returnTo} />;
-  return <SignedInLayout staffEmail={staffEmail} />;
+  return (
+    <>
+      <ActivityHeartbeat />
+      <SignedInLayout staffEmail={staffEmail} />
+    </>
+  );
 }
 
 function SignedInLayout({ staffEmail }: { staffEmail: string }) {
