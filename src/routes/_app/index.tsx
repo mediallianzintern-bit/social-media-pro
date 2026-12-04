@@ -6,9 +6,11 @@
 // Every number comes from lib/account-summary.ts, for the period chosen in
 // the header, so Home, the account Summary and the posts table agree.
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { Info } from "lucide-react";
 
 import { FollowFlowLine } from "@/components/dashboard/follow-flow-line";
+import { PeriodDelta } from "@/components/dashboard/period-delta";
 import { PostCover, Sparkline } from "@/components/dashboard/post-cover";
 import { KindBadge } from "@/components/dashboard/posts-browser";
 import { linkedInAnalyticsQueryOptions } from "@/lib/linkedin-api.functions";
@@ -34,7 +36,8 @@ import { viewsOf, type PlatformData, type PostRecord } from "@/lib/analytics-typ
 import { dayMonth, type ResolvedRange } from "@/lib/date-range";
 import { fullNumber, percent } from "@/lib/format";
 import { PLATFORM_META } from "@/lib/platform-meta";
-import { usePlatform, useFilteredDashboard } from "@/lib/use-dashboard";
+import { previousFigures } from "@/lib/previous-period";
+import { useDashboard, usePlatform, useFilteredDashboard } from "@/lib/use-dashboard";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/")({ component: Home });
@@ -265,6 +268,9 @@ function AccountCard({
 }) {
   const meta = PLATFORM_META[data.platform];
   const change = changeSentence(summary);
+  // Followers against the same number of days before (4 Dec 2026).
+  const raw = useDashboard().platforms.find((entry) => entry.platform === data.platform);
+  const before = useMemo(() => (raw ? previousFigures(raw, range) : null), [raw, range]);
   return (
     <Card>
       <CardContent className="space-y-3 p-5">
@@ -313,6 +319,15 @@ function AccountCard({
           </p>
         ) : null}
         <FollowFlowLine platform={data.platform} range={range} className="block text-[13px]" />
+        {before ? (
+          <PeriodDelta
+            current={summary.followers}
+            previous={before.figures.followers}
+            label={before.range.label}
+            format={fullNumber}
+            endOfPeriod
+          />
+        ) : null}
         <p className="text-[13px] text-muted-foreground">
           Engagement rate {percent(summary.rate, 2)} · {summary.postsPerWeek.toFixed(1)} posts a
           week

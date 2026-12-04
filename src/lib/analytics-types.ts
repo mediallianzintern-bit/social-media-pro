@@ -609,6 +609,15 @@ export function engagementRate(allPosts: PostRecord[], followers: number): numbe
   return 0;
 }
 
+/** What `engagementRate` divides by for these posts: their public views, or followers. */
+export function engagementRateBasis(allPosts: PostRecord[]): "views" | "followers" {
+  return organicPosts(allPosts).some(
+    (post) => publicViewsOf(post) > 0 && engagementsOf(post) <= publicViewsOf(post),
+  )
+    ? "views"
+    : "followers";
+}
+
 export function median(values: number[]): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -738,6 +747,8 @@ export function cadence(allPosts: PostRecord[]): number {
   const first = times[0];
   const last = times[times.length - 1];
   if (first === undefined || last === undefined || last === first) return posts.length;
-  const weeks = (last - first) / (7 * 86_400_000);
-  return weeks > 0 ? posts.length / weeks : posts.length;
+  // At least a week (4 Dec 2026): two posts an hour apart on one day read
+  // as 1,379 a week. Under a week, the count is the pace.
+  const weeks = Math.max(1, (last - first) / (7 * 86_400_000));
+  return posts.length / weeks;
 }

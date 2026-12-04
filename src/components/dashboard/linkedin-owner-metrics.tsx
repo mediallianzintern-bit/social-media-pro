@@ -12,6 +12,7 @@ import { Bookmark, ChevronRight, Eye, FileText, Percent, Users } from "lucide-re
 import { useMemo, useState } from "react";
 
 import { KpiTile } from "@/components/dashboard/kpi-tile";
+import { PeriodDelta } from "@/components/dashboard/period-delta";
 import { LinkedInDiscovery } from "@/components/dashboard/linkedin-discovery";
 import { LockedPanel } from "@/components/dashboard/locked-panel";
 import { Badge } from "@/components/ui/badge";
@@ -218,14 +219,21 @@ export function LinkedInOwnerMetrics({
   posts,
   color,
   range,
+  previous = null,
 }: {
   posts: PostRecord[];
   color: string;
   range: ResolvedRange;
+  /** The same number of days just before the period, for the arrows on the tiles. */
+  previous?: { label: string; posts: PostRecord[] } | null;
 }) {
   const { data } = useQuery(linkedInAnalyticsQueryOptions);
   // The posts in the selected range that LinkedIn has measured.
   const measured = useMemo(() => measuredByImpressions(posts, data?.posts), [posts, data]);
+  const before = useMemo(
+    () => (previous ? measuredByImpressions(previous.posts, data?.posts) : []),
+    [previous, data],
+  );
   const [order, setOrder] = useState<PostOrder>("engagements");
   const ranked = useMemo(() => ordered(measured, order), [measured, order]);
 
@@ -241,13 +249,35 @@ export function LinkedInOwnerMetrics({
     );
   }
 
-  const sum = (pick: (row: (typeof measured)[number]) => number | null) =>
-    measured.reduce((total, row) => total + (pick(row) ?? 0), 0);
-  const impressions = sum((row) => row.figures.impressions);
-  const reached = sum((row) => row.figures.membersReached);
-  const interactions = sum((row) => row.post.likes + row.post.comments + row.post.shares);
-  const kept = sum((row) => (row.figures.saves ?? 0) + (row.figures.sends ?? 0));
-  const rate = trueEngagementRate(interactions, impressions);
+  const totals = (rows: typeof measured) => {
+    const sum = (pick: (row: (typeof measured)[number]) => number | null) =>
+      rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
+    const impressions = sum((row) => row.figures.impressions);
+    const interactions = sum((row) => row.post.likes + row.post.comments + row.post.shares);
+    return {
+      impressions,
+      reached: sum((row) => row.figures.membersReached),
+      kept: sum((row) => (row.figures.saves ?? 0) + (row.figures.sends ?? 0)),
+      rate: trueEngagementRate(interactions, impressions),
+    };
+  };
+  const { impressions, reached, kept, rate } = totals(measured);
+  // No measured post in the period before means nothing to compare with.
+  const then = before.length ? totals(before) : null;
+  const compare = (
+    current: number | null,
+    pick: (figures: NonNullable<typeof then>) => number | null,
+    format: (value: number) => string,
+  ) =>
+    previous ? (
+      <PeriodDelta
+        current={current}
+        previous={then ? pick(then) : null}
+        label={previous.label}
+        format={format}
+        className="mt-1"
+      />
+    ) : undefined;
   const lastFetched = measured
     .map((row) => row.figures.fetchedAt ?? "")
     .sort()
@@ -265,6 +295,7 @@ export function LinkedInOwnerMetrics({
           icon={Eye}
           hint={`${measured.length} of ${posts.filter((post) => !post.pinned).length} posts measured`}
           accent={color}
+          detail={compare(impressions, (figures) => figures.impressions, fullNumber)}
         />
         <KpiTile
           label="Members reached"
@@ -272,6 +303,7 @@ export function LinkedInOwnerMetrics({
           icon={Users}
           hint="Summed per post, so a person reached twice counts twice"
           accent={color}
+          detail={compare(reached, (figures) => figures.reached, fullNumber)}
         />
         <KpiTile
           label="Engagement rate"
@@ -279,6 +311,11 @@ export function LinkedInOwnerMetrics({
           icon={Percent}
           hint="interactions ÷ impressions, as LinkedIn counts them"
           accent={color}
+          detail={compare(
+            rate,
+            (figures) => figures.rate,
+            (value) => percent(value, 2),
+          )}
         />
         <KpiTile
           label="Saves and sends"
@@ -286,6 +323,7 @@ export function LinkedInOwnerMetrics({
           icon={Bookmark}
           hint="People keeping or passing a post on"
           accent={color}
+          detail={compare(kept, (figures) => figures.kept, fullNumber)}
         />
       </section>
 

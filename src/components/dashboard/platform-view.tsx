@@ -21,6 +21,7 @@ import { POST_REVIEW_DAYS } from "@/lib/reel-learning-types";
 import { LockedPanel } from "@/components/dashboard/locked-panel";
 import { PublicEngagement } from "@/components/dashboard/public-engagement";
 import { MetricBars, type BarRow } from "@/components/dashboard/metric-bars";
+import { PeriodDelta } from "@/components/dashboard/period-delta";
 import { PostPerformanceChart } from "@/components/dashboard/post-performance-chart";
 import { MetricTrendChart, type TrendRow } from "@/components/dashboard/metric-trend-chart";
 import { TopicCards } from "@/components/dashboard/topic-cards";
@@ -42,7 +43,7 @@ import {
   postTitle,
   type Finding,
 } from "@/lib/account-summary";
-import { dayMonth } from "@/lib/date-range";
+import { dayMonth, withinRange } from "@/lib/date-range";
 import { cn } from "@/lib/utils";
 import { PLATFORM_META } from "@/lib/platform-meta";
 import { computeInsights } from "@/lib/insights";
@@ -50,6 +51,7 @@ import { buildRecommendations } from "@/lib/recommendations";
 import {
   cadence,
   engagementRate,
+  engagementRateBasis,
   engagementsOf,
   median,
   medianViews,
@@ -60,6 +62,7 @@ import {
   viewsOf,
 } from "@/lib/analytics-types";
 import { toInputValue, type ResolvedRange } from "@/lib/date-range";
+import { previousFigures } from "@/lib/previous-period";
 
 type Tab = "summary" | "posts" | "audience" | "competitors" | "ideas" | "saved";
 
@@ -113,7 +116,25 @@ export function PlatformView({
   // about 25 screens long. The tab is in the URL, so Home can link to one.
   const { tab: requested = "summary" } = useSearch({ from: "/_app" });
   // A client from Studio: its competitors come from its brand profile.
-  const client = useDashboard().client;
+  const dashboard = useDashboard();
+  const client = dashboard.client;
+  // The same number of days just before the chosen period, for the arrows on
+  // the cards (4 Dec 2026), from the unfiltered payload.
+  const rawPlatform = dashboard.platforms.find((entry) => entry.platform === data.platform);
+  const before = useMemo(
+    () => (rawPlatform ? previousFigures(rawPlatform, range) : null),
+    [rawPlatform, range],
+  );
+  const beforePosts = useMemo(
+    () =>
+      before && rawPlatform
+        ? {
+            label: before.range.label,
+            posts: rawPlatform.posts.filter((post) => withinRange(post.publishedAt, before.range)),
+          }
+        : null,
+    [before, rawPlatform],
+  );
   const forClient = client?.isDefault === false;
   // A tracking-only client (migration 0041) sees the tabs built from its own
   // stored posts; Ideas and Saved are the full service.
@@ -337,6 +358,17 @@ export function PlatformView({
               }
               tone={summary.change == null ? undefined : summary.change < 0 ? "bad" : "good"}
               extra={<FollowFlowLine platform={data.platform} range={range} />}
+              compare={
+                before ? (
+                  <PeriodDelta
+                    current={summary.followers}
+                    previous={before.figures.followers}
+                    label={before.range.label}
+                    format={fullNumber}
+                    endOfPeriod
+                  />
+                ) : undefined
+              }
               selected={chart === "followers"}
               onSelect={() => setChart("followers")}
             />
@@ -345,6 +377,16 @@ export function PlatformView({
               value={compact(summary.typical)}
               sub={`Middle value of ${summary.posts} post${summary.posts === 1 ? "" : "s"}`}
               tip="Half your posts did better than this and half did worse, so one viral post does not move it."
+              compare={
+                before ? (
+                  <PeriodDelta
+                    current={summary.posts ? summary.typical : null}
+                    previous={before.figures.typical}
+                    label={before.range.label}
+                    format={compact}
+                  />
+                ) : undefined
+              }
               selected={chart === "typical"}
               onSelect={() => setChart("typical")}
             />
@@ -356,6 +398,22 @@ export function PlatformView({
                   ? "Of viewers who liked, commented or reposted"
                   : "Interactions for every follower who could see a post"
               }
+              compare={
+                before ? (
+                  <PeriodDelta
+                    current={summary.posts ? rate : null}
+                    previous={before.figures.rate}
+                    label={before.range.label}
+                    unavailable={
+                      before.figures.rate != null &&
+                      before.figures.rateBasis !== engagementRateBasis(posts)
+                        ? `Not compared: ${before.range.label} is measured ${before.figures.rateBasis === "views" ? "per view" : "per follower"}, this period ${before.figures.rateBasis === "views" ? "per follower" : "per view"}`
+                        : undefined
+                    }
+                    format={(value) => percent(value, 2)}
+                  />
+                ) : undefined
+              }
               selected={chart === "rate"}
               onSelect={() => setChart("rate")}
             />
@@ -363,6 +421,16 @@ export function PlatformView({
               label="Posts a week"
               value={summary.postsPerWeek.toFixed(1)}
               sub={`${summary.posts} posts in this period`}
+              compare={
+                before ? (
+                  <PeriodDelta
+                    current={summary.postsPerWeek}
+                    previous={before.figures.postsPerWeek}
+                    label={before.range.label}
+                    format={(value) => value.toFixed(1)}
+                  />
+                ) : undefined
+              }
               selected={chart === "cadence"}
               onSelect={() => setChart("cadence")}
             />
@@ -585,7 +653,12 @@ export function PlatformView({
                 title="LinkedIn's own figures"
                 note="Impressions and members reached"
               />
-              <LinkedInOwnerMetrics posts={posts} color={color} range={range} />
+              <LinkedInOwnerMetrics
+                posts={posts}
+                color={color}
+                range={range}
+                previous={beforePosts}
+              />
             </>
           ) : (
             <>
@@ -660,6 +733,7 @@ function Stat({
   tone,
   tip,
   extra,
+  compare,
   selected,
   onSelect,
 }: {
@@ -670,6 +744,8 @@ function Stat({
   tip?: string;
   /** A second line under `sub`, such as followed and unfollowed. */
   extra?: ReactNode;
+  /** The figure against the period before (PeriodDelta). */
+  compare?: ReactNode;
   /** Clickable: the chart under the cards shows this figure. */
   selected?: boolean;
   onSelect?: () => void;
@@ -717,6 +793,7 @@ function Stat({
           </p>
         ) : null}
         {extra ? <div className="text-[13px] text-muted-foreground">{extra}</div> : null}
+        {compare ? <div className="border-t pt-2">{compare}</div> : null}
       </CardContent>
     </Card>
   );
