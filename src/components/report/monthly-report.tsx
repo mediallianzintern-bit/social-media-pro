@@ -38,6 +38,12 @@ import {
   LinkedInTiles,
   LinkedInWeeks,
 } from "@/components/report/linkedin-monthly";
+import {
+  LanesPanel,
+  PlanPanel,
+  ScorecardPanel,
+  TopReelsPanel,
+} from "@/components/report/lane-scorecard";
 import { change } from "@/lib/report-format";
 import {
   countryName,
@@ -945,6 +951,15 @@ export function MonthlyPlatform({
     { value: "posts", label: "Posts" },
     ...(review.audience || review.last28Days ? [{ value: "audience", label: "Audience" }] : []),
     ...(review.benchmark ? [{ value: "competitors", label: "Competitors" }] : []),
+    // The content-lane tabs (8 Dec 2026): Instagram's monthly and weekly reports.
+    ...(report.laneCard
+      ? [
+          { value: "lanes", label: "Lanes" },
+          { value: "scorecard", label: "Scorecard" },
+          { value: "top-reels", label: "Top reels" },
+          { value: "plan", label: "Plan" },
+        ]
+      : []),
   ];
   return (
     <section className="space-y-2" aria-label={`${meta.label} monthly report`}>
@@ -1022,6 +1037,22 @@ export function MonthlyPlatform({
           <Panel value="competitors" title="Competitors">
             <Competitors review={review} />
           </Panel>
+        ) : null}
+        {report.laneCard ? (
+          <>
+            <Panel value="lanes" title="Content lanes">
+              <LanesPanel card={report.laneCard} />
+            </Panel>
+            <Panel value="scorecard" title="Lane scorecard">
+              <ScorecardPanel card={report.laneCard} />
+            </Panel>
+            <Panel value="top-reels" title="Top Reels">
+              <TopReelsPanel card={report.laneCard} />
+            </Panel>
+            <Panel value="plan" title="Plan">
+              <PlanPanel card={report.laneCard} />
+            </Panel>
+          </>
         ) : null}
       </Tabs>
     </section>

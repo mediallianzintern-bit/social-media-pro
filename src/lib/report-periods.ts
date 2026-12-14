@@ -125,6 +125,74 @@ export function lastFullMonth(now = Date.now()): string {
   );
 }
 
+// ---------------------------------------------------------------------------
+// A week (8 Dec 2026): Monday to Sunday in IST, for the weekly report. Its key
+// is its Monday, YYYY-MM-DD.
+// ---------------------------------------------------------------------------
+
+/** The Monday, YYYY-MM-DD in IST, of the week an instant falls in. */
+export function weekOf(ms: number): string {
+  const { year, month, day, weekday } = istDay(ms);
+  const monday = istDay(istStart(year, month, day - ((weekday + 6) % 7)));
+  return `${monthKeyOf(monday.year, monday.month)}-${String(monday.day).padStart(2, "0")}`;
+}
+
+/** The last complete week before `now`, the default week to report on. */
+export function lastFullWeek(now = Date.now()): string {
+  return weekOf(now - 7 * DAY_MS);
+}
+
+/** When a week starts, from its key; null unless the key is a Monday. */
+export function weekStart(key: string): number | null {
+  if (!ISO_DAY.test(key)) return null;
+  const [year, month, day] = key.split("-").map(Number) as [number, number, number];
+  const start = istStart(year, month - 1, day);
+  return istDay(start).weekday === 1 ? start : null;
+}
+
+/** The week `back` weeks before the one keyed `key` (negative for after). */
+export function shiftWeek(key: string, back: number): string {
+  return weekOf(weekStart(key)! - back * 7 * DAY_MS);
+}
+
+/** The month `back` months before YYYY-MM (negative for after). */
+export function shiftMonth(key: string, back: number): string {
+  const { year, month } = parseMonth(key)!;
+  const { year: y, month: m } = istDay(istStart(year, month - back));
+  return monthKeyOf(y, m);
+}
+
+function weekWindow(key: string, now: number): PeriodWindow {
+  const start = weekStart(key) ?? weekStart(lastFullWeek(now))!;
+  const end = start + 7 * DAY_MS;
+  const inProgress = now >= start && now < end;
+  const lastMs = (inProgress ? now : end) - 1;
+  const span = spanLabel(start, lastMs);
+  const year = istDay(lastMs).year;
+  return {
+    since: new Date(start).toISOString(),
+    until: inProgress ? null : new Date(end).toISOString(),
+    label: inProgress ? `This week so far (${span} ${year})` : `${span} ${year}`,
+    short: inProgress ? `${span} so far` : span,
+    name: inProgress ? "this week so far" : span,
+    monthly: true,
+    days: Math.max(1, Math.round(((inProgress ? now : end) - start) / DAY_MS)),
+  };
+}
+
+/** The weeks the period dropdown offers, newest first: this one (so far) and the 11 before. */
+export function weekOptions(now = Date.now(), count = 12): Array<{ week: string; label: string }> {
+  const current = weekStart(weekOf(now))!;
+  return Array.from({ length: count }, (_, back) => {
+    const start = current - back * 7 * DAY_MS;
+    const span = spanLabel(start, start + 7 * DAY_MS - 1);
+    return {
+      week: weekOf(start),
+      label: back === 0 ? `This week (${span}, so far)` : `${span} ${istDay(start).year}`,
+    };
+  });
+}
+
 function monthWindow(key: string, now: number): PeriodWindow {
   const { year, month } = parseMonth(key) ?? parseMonth(lastFullMonth(now))!;
   const start = istStart(year, month);
@@ -181,6 +249,7 @@ export function periodWindow(range: ReportRange, now = Date.now()): PeriodWindow
       monthly: false,
       days: 90,
     };
+  if (range.period === "week") return weekWindow(range.week ?? lastFullWeek(now), now);
   const month = asMonth(range);
   if (month || range.period === "month") return monthWindow(month ?? lastFullMonth(now), now);
   if (range.period === "custom" && range.from && ISO_DAY.test(range.from)) {
@@ -223,6 +292,21 @@ export function previousWindow(range: ReportRange, now = Date.now()): Window | n
   const current = periodWindow(range, now);
   if (!current.since) return null;
   const start = Date.parse(current.since);
+
+  // A week against the week before; a week in progress against the same
+  // days of the week before.
+  if (range.period === "week") {
+    const prevStart = start - 7 * DAY_MS;
+    const prevEnd = current.until ? start : Math.min(prevStart + (now - start), start);
+    const span = spanLabel(prevStart, prevEnd - 1);
+    return {
+      since: new Date(prevStart).toISOString(),
+      until: new Date(prevEnd).toISOString(),
+      label: `${span} ${istDay(prevStart).year}`,
+      short: span,
+      name: current.until ? span : "the same days last week",
+    };
+  }
 
   const month = asMonth(range) ?? (range.period === "month" ? lastFullMonth(now) : null);
   if (month) {

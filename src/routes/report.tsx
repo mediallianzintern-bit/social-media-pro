@@ -53,6 +53,7 @@ export const Route = createFileRoute("/report")({
     from: search.from,
     to: search.to,
     month: search.month,
+    week: search.week,
   }),
   component: ReportGate,
   loader: ({ context, deps }) =>
@@ -300,9 +301,9 @@ function ReportPage() {
   // Suspense, not useQuery: a plain useQuery returns undefined on the first
   // pass, and the empty state would flash before the report.
   const search = Route.useSearch();
-  const { period, from, to, month } = search;
+  const { period, from, to, month, week } = search;
   const navigate = useNavigate({ from: "/report" });
-  const { data } = useSuspenseQuery(reportQueryOptions({ period, from, to, month }));
+  const { data } = useSuspenseQuery(reportQueryOptions({ period, from, to, month, week }));
   useLightPrint();
 
   // One account's report at a time, chosen in the URL so a link or a PDF is
@@ -320,9 +321,11 @@ function ReportPage() {
         <BackButton fallback="/" label="Back to dashboard" />
         <Wordmark className="mb-5 h-7" />
         {/* The Technical performance report is the admins' (27 Nov 2026). */}
-        {data.admin ? <ReportSwitch current="client" search={{ period, from, to, month }} /> : null}
+        {data.admin ? (
+          <ReportSwitch current="client" search={{ period, from, to, month, week }} />
+        ) : null}
         <ReportControls
-          search={{ period, from, to, month }}
+          search={{ period, from, to, month, week }}
           periodLabel={data.periodLabel}
           onChoose={(next) =>
             void navigate({
@@ -341,7 +344,12 @@ function ReportPage() {
           <>
             <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight sm:text-3xl">
               <img src={`/logos/${entry.platform}.svg`} alt="" className="size-7" />
-              {label} {data.monthly ? "monthly report" : "performance report"}
+              {label}{" "}
+              {data.period === "week" || data.period === "7d"
+                ? "weekly report"
+                : data.monthly
+                  ? "monthly report"
+                  : "performance report"}
             </h1>
             <p className="text-sm font-medium">
               {entry.displayName} (@{entry.handle}) · {data.periodLabel}

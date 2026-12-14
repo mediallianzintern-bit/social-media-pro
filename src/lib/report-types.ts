@@ -10,6 +10,7 @@ import type { CalibrationReport } from "@/lib/prediction";
 import type { GrowthGoal, GrowthTrajectory } from "@/lib/growth";
 import type { GoalScorecard } from "@/lib/goal-scorecard";
 import type { MonthlyReview } from "@/lib/monthly-review";
+import type { LaneScorecard } from "@/lib/lane-scorecard";
 import type { WorkflowSummary } from "@/lib/workflow-types";
 
 /**
@@ -19,10 +20,10 @@ import type { WorkflowSummary } from "@/lib/workflow-types";
  * and means nothing to a client reading a report, so it stays on the internal
  * dashboard and never appears here.
  */
-export type ReportPeriod = "7d" | "30d" | "90d" | "all" | "month" | "custom";
+export type ReportPeriod = "7d" | "30d" | "90d" | "all" | "week" | "month" | "custom";
 
 /** The quick choices; "custom" is chosen with its own dates. */
-export const REPORT_PERIODS: Exclude<ReportPeriod, "custom" | "month">[] = [
+export const REPORT_PERIODS: Exclude<ReportPeriod, "custom" | "month" | "week">[] = [
   "7d",
   "30d",
   "90d",
@@ -34,6 +35,7 @@ export const REPORT_PERIOD_LABEL: Record<ReportPeriod, string> = {
   "30d": "Last 30 days",
   "90d": "Last 90 days",
   all: "All time",
+  week: "A week",
   month: "A month",
   custom: "Custom dates",
 };
@@ -48,6 +50,8 @@ export interface ReportRange {
   to?: string | undefined;
   /** For "month": the calendar month, YYYY-MM (26 Nov 2026). */
   month?: string | undefined;
+  /** For "week": the week's Monday, YYYY-MM-DD, in IST (8 Dec 2026). */
+  week?: string | undefined;
 }
 
 /**
@@ -127,6 +131,24 @@ export interface ClientReportPlatform {
    * post. Present when the period is about a month; null otherwise.
    */
   monthly: MonthlyReview | null;
+  /**
+   * The content-lane scorecard (8 Dec 2026), Instagram's monthly and weekly
+   * reports only: the period and the two before it, lane by lane, and the
+   * plan for the next one.
+   */
+  laneCard:
+    | (LaneScorecard & {
+        unit: "month" | "week";
+        planFor: {
+          /** The saved plan's key: "month:2026-12", "week:2026-11-30". */
+          key: string;
+          /** "December", "30 Nov – 6 Dec". */
+          name: string;
+          /** The plan period's last day, "31 December". */
+          reviewOn: string;
+        };
+      })
+    | null;
 }
 
 export interface ClientReport {

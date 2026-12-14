@@ -46,6 +46,7 @@ export const Route = createFileRoute("/technical-report")({
     from: search.from,
     to: search.to,
     month: search.month,
+    week: search.week,
   }),
   component: ReportGate,
   loader: ({ context, deps }) =>
@@ -428,9 +429,9 @@ function ReportPage() {
   // first pass, so SSR would render the empty state while the client rendered
   // the report — the two disagree and hydration fails.
   const search = Route.useSearch();
-  const { period, from, to, month } = search;
+  const { period, from, to, month, week } = search;
   const navigate = useNavigate({ from: "/technical-report" });
-  const { data } = useSuspenseQuery(reportQueryOptions({ period, from, to, month }));
+  const { data } = useSuspenseQuery(reportQueryOptions({ period, from, to, month, week }));
   useLightPrint();
 
   // Admins only (27 Nov 2026). Anyone else lands on the Performance report;
@@ -444,6 +445,7 @@ function ReportPage() {
           ...(from ? { from } : {}),
           ...(to ? { to } : {}),
           ...(month ? { month } : {}),
+          ...(week ? { week } : {}),
         }}
         replace
       />
@@ -470,9 +472,9 @@ function ReportPage() {
             agency — so it is the one that has to be unmistakably ours. */}
         <BackButton fallback="/" label="Back to dashboard" />
         <Wordmark className="mb-5 h-7" />
-        <ReportSwitch current="technical" search={{ period, from, to, month }} />
+        <ReportSwitch current="technical" search={{ period, from, to, month, week }} />
         <ReportControls
-          search={{ period, from, to, month }}
+          search={{ period, from, to, month, week }}
           periodLabel={data.periodLabel}
           onChoose={(next) =>
             void navigate({

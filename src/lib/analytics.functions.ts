@@ -236,7 +236,12 @@ export const getReport = createServerFn({ method: "GET" })
   .validator((input: unknown) =>
     z
       .object({
-        period: z.enum(["7d", "30d", "90d", "all", "month", "custom"]).catch("30d"),
+        period: z.enum(["7d", "30d", "90d", "all", "week", "month", "custom"]).catch("30d"),
+        week: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional()
+          .catch(undefined),
         month: z
           .string()
           .regex(/^\d{4}-\d{2}$/)
@@ -274,6 +279,7 @@ export const reportQueryOptions = (range: ReportRange = { period: "30d" }) => ({
     range.from ?? null,
     range.to ?? null,
     range.month ?? null,
+    range.week ?? null,
   ] as const,
   queryFn: () =>
     getReport({
@@ -282,6 +288,7 @@ export const reportQueryOptions = (range: ReportRange = { period: "30d" }) => ({
         ...(range.from ? { from: range.from } : {}),
         ...(range.to ? { to: range.to } : {}),
         ...(range.month ? { month: range.month } : {}),
+        ...(range.week ? { week: range.week } : {}),
       },
     }),
   staleTime: 5 * 60 * 1000,

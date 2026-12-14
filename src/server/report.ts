@@ -45,7 +45,18 @@ import {
 } from "@/lib/growth";
 import { goalScorecard } from "@/lib/goal-scorecard";
 import { followersIn, monthlyReview, type MonthlyReview } from "@/lib/monthly-review";
-import { istDay, periodWindow, previousWindow } from "@/lib/report-periods";
+import {
+  asMonth,
+  istDay,
+  lastFullMonth,
+  lastFullWeek,
+  periodWindow,
+  previousWindow,
+  shiftMonth,
+  shiftWeek,
+  weekStart,
+} from "@/lib/report-periods";
+import { laneScorecard, type LaneColumn } from "@/lib/lane-scorecard";
 import { withLinkedIn } from "@/lib/linkedin-review";
 import { workflowSummary } from "./workflow-report";
 import { readLinkedInAnalytics, readLinkedInDays, readLinkedInPeriod } from "./linkedin-analytics";
@@ -161,25 +172,26 @@ async function platformReport(
   const followersGained = followers.followerChange ?? 0;
   const periodDays = followers.followerDays ?? 0;
 
-  // Custom dates of any length get the same tabs as a month (30 Nov 2026):
-  // the single summary page left out the numbers, topics, posts and audience.
-  const monthly =
-    (window.monthly || range.period === "custom") && before
-      ? await monthlyFor({
-          platform,
-          forClient,
-          window,
-          before,
-          posts,
-          previousPosts: allPosts.filter((post) => inBefore(post.publishedAt)),
-          growth: allGrowth,
-          handle: snapshot.handle,
-          displayName: snapshot.displayName,
-        }).catch((error: unknown) => {
-          console.error(`[report:${platform}] monthly review failed:`, error);
-          return null;
-        })
-      : null;
+  // Every period with one before it gets the same tabs as a month: custom
+  // dates (30 Nov 2026), and the last 7 and 90 days (14 Dec 2026). The single
+  // summary page left out the numbers, topics, posts and audience. Only "All
+  // time", with nothing to compare, keeps it.
+  const monthly = before
+    ? await monthlyFor({
+        platform,
+        forClient,
+        window,
+        before,
+        posts,
+        previousPosts: allPosts.filter((post) => inBefore(post.publishedAt)),
+        growth: allGrowth,
+        handle: snapshot.handle,
+        displayName: snapshot.displayName,
+      }).catch((error: unknown) => {
+        console.error(`[report:${platform}] monthly review failed:`, error);
+        return null;
+      })
+    : null;
 
   // The team's work in the period (27 Nov 2026), read before the goal's
   // weeks below, which count the scripts that went live in it.
@@ -198,6 +210,7 @@ async function platformReport(
   return {
     platform,
     monthly,
+    laneCard: platform === "instagram" ? laneCardFor(range, allPosts) : null,
     handle: snapshot.handle,
     displayName: snapshot.displayName,
     followers: snapshot.followers,
@@ -272,6 +285,62 @@ async function platformReport(
         goalScoreAll: all,
       };
     })(),
+  };
+}
+
+/**
+ * The lane scorecard (8 Dec 2026), like the agency's "Reels Performance"
+ * deck: the chosen month and the two before it, or the chosen week and the
+ * two before it, and the plan for the month or week after. Monthly and weekly
+ * reports only.
+ */
+function laneCardFor(range: ReportRange, allPosts: PostRecord[]): ClientReportPlatform["laneCard"] {
+  const now = Date.now();
+  const month =
+    range.period === "month" || asMonth(range) ? (asMonth(range) ?? lastFullMonth(now)) : null;
+  const week =
+    range.period === "week"
+      ? range.week && weekStart(range.week) !== null
+        ? range.week
+        : lastFullWeek(now)
+      : null;
+  if (!month && !week) return null;
+  const rangeOf = (key: string): ReportRange =>
+    month ? { period: "month", month: key } : { period: "week", week: key };
+  const shift = (key: string, back: number) =>
+    month ? shiftMonth(key, back) : shiftWeek(key, back);
+  const key = (month ?? week)!;
+  const columns: LaneColumn[] = [2, 1, 0].map((back) => {
+    const column = shift(key, back);
+    const window = periodWindow(rangeOf(column), now);
+    return {
+      key: column,
+      // "Sep" for a month, as the deck heads its columns; "23–29 Nov" for a week.
+      short: month ? window.short.replace(/ \d{4}/, "") : window.short,
+      name: window.name,
+      since: window.since!,
+      until: window.until,
+    };
+  });
+  const card = laneScorecard({ posts: allPosts, columns });
+  if (!card) return null;
+  const next = shift(key, -1);
+  // Read as of before it starts, so a December already under way is still
+  // "December", running to 31 December, not "December so far".
+  const nextWindow = periodWindow(rangeOf(next), Date.parse(columns[0]!.since));
+  const lastDay = new Date(Date.parse(nextWindow.until ?? nextWindow.since!) - 1);
+  return {
+    ...card,
+    unit: month ? "month" : "week",
+    planFor: {
+      key: `${month ? "month" : "week"}:${next}`,
+      name: month ? nextWindow.name : nextWindow.short,
+      reviewOn: lastDay.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "long",
+        timeZone: "Asia/Kolkata",
+      }),
+    },
   };
 }
 

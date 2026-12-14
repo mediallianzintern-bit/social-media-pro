@@ -11,6 +11,8 @@ export interface ReportSearch {
   to?: string | undefined;
   /** For "month": YYYY-MM. */
   month?: string | undefined;
+  /** For "week": the week's Monday, YYYY-MM-DD (8 Dec 2026). */
+  week?: string | undefined;
   /**
    * Which account's report the Performance report shows (26 Nov 2026). The
    * Instagram and LinkedIn monthly reports are separate reports, so the page
@@ -26,10 +28,18 @@ export interface ReportSearch {
  * (19 Nov 2026); a calendar month is YYYY-MM (26 Nov 2026).
  */
 export const reportSearch = z.object({
-  period: z.enum(["7d", "30d", "90d", "all", "month", "custom"]).catch("30d").default("30d"),
+  period: z
+    .enum(["7d", "30d", "90d", "all", "week", "month", "custom"])
+    .catch("30d")
+    .default("30d"),
   month: z
     .string()
     .regex(/^\d{4}-\d{2}$/)
+    .optional()
+    .catch(undefined),
+  week: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .catch(undefined),
   platform: z.enum(["instagram", "linkedin"]).optional().catch(undefined),

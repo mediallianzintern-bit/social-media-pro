@@ -26,13 +26,14 @@ import type { PlatformId } from "@/lib/analytics-types";
 import type { ClientReportPlatform } from "@/lib/report-types";
 import { REPORT_PERIOD_LABEL, REPORT_PERIODS } from "@/lib/report-types";
 import type { ReportSearch } from "@/lib/report-page";
-import { lastFullMonth, monthOptions } from "@/lib/report-periods";
+import { lastFullMonth, lastFullWeek, monthOptions, weekOptions } from "@/lib/report-periods";
 
-const searchOf = ({ period, from, to, month }: ReportSearch) => ({
+const searchOf = ({ period, from, to, month, week }: ReportSearch) => ({
   period,
   ...(from ? { from } : {}),
   ...(to ? { to } : {}),
   ...(month ? { month } : {}),
+  ...(week ? { week } : {}),
 });
 
 /** The two reports, side by side; the period carries over between them. */
@@ -75,9 +76,10 @@ export function ReportSwitch({
 
 const CUSTOM = "custom";
 
-/** The dropdown's value for a period: "30d", "month:2026-10", "custom". */
-function choiceOf({ period, month }: ReportSearch, fallbackMonth: string): string {
-  if (period === "month") return `month:${month ?? fallbackMonth}`;
+/** The dropdown's value for a period: "30d", "week:2026-11-23", "month:2026-10", "custom". */
+function choiceOf({ period, month, week }: ReportSearch): string {
+  if (period === "month") return `month:${month ?? lastFullMonth()}`;
+  if (period === "week") return `week:${week ?? lastFullWeek()}`;
   return period;
 }
 
@@ -99,6 +101,7 @@ export function ReportControls({
   const { period, from, to } = search;
   const today = new Date().toLocaleDateString("en-CA");
   const months = useMemo(() => monthOptions(), []);
+  const weeks = useMemo(() => weekOptions(), []);
   const [draftFrom, setDraftFrom] = useState(from ?? "");
   const [draftTo, setDraftTo] = useState(to ?? "");
   const [customOpen, setCustomOpen] = useState(false);
@@ -106,7 +109,7 @@ export function ReportControls({
   // dropdown hands focus back to its button as it closes, and a picker already
   // open would take that as a click outside and close straight away.
   const customPending = useRef(false);
-  const value = choiceOf(search, lastFullMonth());
+  const value = choiceOf(search);
 
   const choose = (next: string) => {
     if (next === CUSTOM) {
@@ -114,6 +117,7 @@ export function ReportControls({
       return;
     }
     if (next.startsWith("month:")) onChoose({ period: "month", month: next.slice(6) });
+    else if (next.startsWith("week:")) onChoose({ period: "week", week: next.slice(5) });
     else onChoose({ period: next as ReportSearch["period"] });
   };
 
@@ -149,6 +153,19 @@ export function ReportControls({
                     {REPORT_PERIOD_LABEL[option]}
                   </SelectItem>
                 ))}
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel className="text-[13px]">Weekly report</SelectLabel>
+                  {weeks.map((option) => (
+                    <SelectItem
+                      key={option.week}
+                      value={`week:${option.week}`}
+                      className="min-h-10"
+                    >
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
                 <SelectSeparator />
                 <SelectGroup>
                   <SelectLabel className="text-[13px]">Monthly report</SelectLabel>
