@@ -109,11 +109,6 @@ function classify(
         ratio: engage,
       },
     };
-  if (reach >= 1.15 && engage >= 0.85)
-    return {
-      side: "more",
-      finding: { kind, label, posts, value: `${times(reach)} ${usual}`, ratio: reach },
-    };
   if (reach >= 0.9 && engage <= 0.7)
     return {
       side: "less",
@@ -130,13 +125,123 @@ function classify(
       side: "less",
       finding: { kind, label, posts, value: `${times(reach)} ${usual}`, ratio: reach },
     };
+  // One figure clearly ahead or behind, the other about usual (17 Dec 2026):
+  // a topic reaching 1.3× with engagement a little under usual is still a
+  // topic to do more of.
+  if (reach >= 1.15)
+    return {
+      side: "more",
+      finding: { kind, label, posts, value: `${times(reach)} ${usual}`, ratio: reach },
+    };
+  if (engage >= 1.2)
+    return {
+      side: "more",
+      finding: {
+        kind,
+        label: `${label}: strong engagement`,
+        posts,
+        value: `${pct(rate)} engagement`,
+        ratio: engage,
+      },
+    };
+  if (reach <= 0.75)
+    return {
+      side: "less",
+      finding: { kind, label, posts, value: `${times(reach)} ${usual}`, ratio: reach },
+    };
   return null;
 }
 
+/** One post against the usual post: well ahead or well behind on reach or engagement. */
+function postFinding(
+  row: Row,
+  typical: { impressions: number; rate: number },
+  usual: string,
+): { side: "more" | "less"; finding: Finding } | null {
+  if (typical.impressions <= 0 || typical.rate <= 0) return null;
+  const reach = row.impressions / typical.impressions;
+  const rate = row.impressions > 0 ? row.interactions / row.impressions : 0;
+  const engage = rate / typical.rate;
+  const lane = laneOf(row.post);
+  const title = `"${postTitle(row.post.caption, 48)}"${lane ? ` (${lane})` : ""}`;
+  const base = { kind: "post" as const, label: title, posts: 1 };
+  if (reach >= 1.3)
+    return {
+      side: "more",
+      finding: { ...base, value: `${times(reach)} ${usual}`, ratio: reach },
+    };
+  if (engage >= 1.3)
+    return {
+      side: "more",
+      finding: {
+        ...base,
+        label: reach <= 0.7 ? `${title}: engages well, reaches few` : title,
+        value: `${pct(rate)} engagement`,
+        ratio: engage,
+      },
+    };
+  if (reach <= 0.7)
+    return {
+      side: "less",
+      finding: { ...base, value: `${times(reach)} ${usual}`, ratio: reach },
+    };
+  if (engage <= 0.7)
+    return {
+      side: "less",
+      finding: { ...base, value: `${pct(rate)} engagement`, ratio: engage },
+    };
+  return null;
+}
+
+/**
+ * Formats against each other (17 Dec 2026), never against the usual post: when
+ * one format is most of the posts, "text posts: 0.65× usual" read as "post
+ * less", when it meant "posts sharing an article reach more". Said plainly,
+ * as what to do more of: the format that reaches more, and the one that
+ * engages more.
+ */
+function formatFindings(rows: Row[], seen: string): Finding[] {
+  const groups = [...groupBy(rows, (row) => row.post.format)]
+    .filter(([, group]) => group.length >= MIN_SAMPLE)
+    .map(([format, group]) => ({
+      name: FORMAT_LABEL[format] ?? format,
+      posts: group.length,
+      reach: median(group.map((row) => row.impressions)),
+      rate: rateOf(group),
+    }));
+  if (groups.length < 2) return [];
+  const out: Finding[] = [];
+  const byReach = [...groups].sort((a, b) => b.reach - a.reach);
+  const [wide, next] = [byReach[0]!, byReach[1]!];
+  if (next.reach > 0 && wide.reach / next.reach >= 1.15)
+    out.push({
+      kind: "format",
+      label: `${wide.name} reach more people than ${next.name.toLowerCase()}`,
+      posts: wide.posts,
+      value: `${whole(wide.reach)} vs ${whole(next.reach)} ${seen}`,
+      ratio: wide.reach / next.reach,
+    });
+  const byRate = [...groups].sort((a, b) => b.rate - a.rate);
+  const [deep, after] = [byRate[0]!, byRate[1]!];
+  if (after.rate > 0 && deep.rate / after.rate >= 1.2)
+    out.push({
+      kind: "format",
+      label: `${deep.name} get more engagement than ${after.name.toLowerCase()}`,
+      posts: deep.posts,
+      value: `${pct(deep.rate)} vs ${pct(after.rate)}`,
+      ratio: deep.rate / after.rate,
+    });
+  return out;
+}
+
+/**
+ * LinkedIn's scraper tells only two kinds apart: a post sharing one of his
+ * articles, and every other post (text, often with an image).
+ */
 const FORMAT_LABEL: Record<string, string> = {
-  text: "Text posts",
+  text: "Regular posts",
   reel: "Reels",
-  article: "Articles",
+  article: "Posts sharing an article",
   image: "Image posts",
   video: "Videos",
   carousel: "Carousels",
@@ -162,12 +267,20 @@ export function reachFindings(input: {
   /** Each post's reach, by post ID: impressions on LinkedIn, reach on Instagram. */
   reach: Map<string, number>;
   unit?: ReachUnit;
+  /**
+   * The account's usual post, for a short period (17 Dec 2026): the last 30
+   * days' posts. A week has too few posts per topic, so each of its posts is
+   * held against this instead.
+   */
+  baseline?: PostRecord[];
   now?: number;
 }): ReachFindings | null {
   const now = input.now ?? Date.now();
   const words = WORDS[input.unit ?? "impressions"];
   const rows = settled(input.posts, input.reach, now);
-  if (rows.length < MIN_SAMPLE) return null;
+  // A week can hold only one or two posts old enough to judge: they are still
+  // held against the usual post below.
+  if (!rows.length) return null;
   const typical = { impressions: median(rows.map((row) => row.impressions)), rate: rateOf(rows) };
 
   const more: Finding[] = [];
@@ -177,14 +290,23 @@ export function reachFindings(input: {
   };
   for (const [lane, group] of groupBy(rows, (row) => laneOf(row.post)))
     add(classify(lane, group, typical, "topic", words.usual));
-  const formats = groupBy(rows, (row) => row.post.format);
-  if (formats.size >= 2)
-    for (const [format, group] of formats)
-      add(classify(FORMAT_LABEL[format] ?? format, group, typical, "format", words.usual));
+  for (const finding of formatFindings(rows, words.seen)) more.push(finding);
+
+  // Too few posts for any topic or format to stand out (a week): the period's
+  // own posts against the account's usual post instead.
+  if (!more.length && !less.length) {
+    const base = settled(input.baseline ?? [], input.reach, now);
+    const usual = base.length >= 2 * MIN_SAMPLE ? base : rows;
+    const typicalPost = {
+      impressions: median(usual.map((row) => row.impressions)),
+      rate: rateOf(usual),
+    };
+    for (const row of rows) add(postFinding(row, typicalPost, words.usual));
+  }
 
   return {
-    more: more.sort((a, b) => b.ratio - a.ratio),
-    less: less.sort((a, b) => a.ratio - b.ratio),
+    more: more.sort((a, b) => b.ratio - a.ratio).slice(0, 3),
+    less: less.sort((a, b) => a.ratio - b.ratio).slice(0, 3),
     insights: insightsFor(rows, settled(input.previous, input.reach, now), words),
     measured: rows.length,
   };
@@ -194,7 +316,7 @@ export function reachFindings(input: {
 function insightsFor(now: Row[], before: Row[], words: (typeof WORDS)[ReachUnit]): string[] {
   const lines: string[] = [];
   const top = [...now].sort((a, b) => b.post.comments - a.post.comments)[0];
-  if (before.length < MIN_SAMPLE) {
+  if (before.length < MIN_SAMPLE || now.length < 2) {
     if (top && top.post.comments > 0)
       lines.push(
         `Most comments: "${postTitle(top.post.caption, 60)}", ${whole(top.post.comments)} comments on ${whole(top.impressions)} ${words.seen}.`,

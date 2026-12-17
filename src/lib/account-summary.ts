@@ -136,8 +136,8 @@ export function postTitle(caption: string, max = 70): string {
 }
 
 export interface Finding {
-  /** A topic, a post format (LinkedIn), asking for a comment, or a day to post. */
-  kind: "topic" | "format" | "cta" | "day";
+  /** A topic, a post format, one post (a short period), asking for a comment, or a day to post. */
+  kind: "topic" | "format" | "post" | "cta" | "day";
   label: string;
   posts: number;
   /** "1.87× usual reach", "5.3× comments", "944 typical views" */

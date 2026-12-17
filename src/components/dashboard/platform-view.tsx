@@ -970,7 +970,10 @@ function findingsFor(input: {
   const { data, range } = input;
   const now = Date.now();
   const end = range.to?.getTime() ?? now;
-  const short = range.from !== null && end - range.from.getTime() < FINDINGS_MIN_DAYS * DAY_MS;
+  // In calendar days: "Last 7 days" is today and the 6 days before, so it
+  // spans a little under 7 × 24 hours until today ends.
+  const short =
+    range.from !== null && Math.ceil((end - range.from.getTime()) / DAY_MS) < FINDINGS_MIN_DAYS;
   const inDays = (from: number, to: number) =>
     input.all.filter((post) => {
       const at = Date.parse(post.publishedAt);
@@ -997,7 +1000,15 @@ function findingsFor(input: {
         ),
   );
   const found = reach.size
-    ? reachFindings({ posts, previous, reach, unit: linkedin ? "impressions" : "reach", now })
+    ? reachFindings({
+        posts,
+        previous,
+        reach,
+        unit: linkedin ? "impressions" : "reach",
+        // The usual post over the 30 days up to the period's end.
+        baseline: inDays(Math.min(end, now) - 30 * DAY_MS, Math.min(end, now)),
+        now,
+      })
     : null;
   if (!found) return { ...base, insights: [], note };
   // Topics on reach and engagement replace topics on one figure alone; the
@@ -1045,7 +1056,11 @@ function FindingCard({
               >
                 <span>
                   {finding.label}{" "}
-                  <span className="text-[13px] text-muted-foreground">· {finding.posts} posts</span>
+                  {finding.kind === "post" ? null : (
+                    <span className="text-[13px] text-muted-foreground">
+                      · {finding.posts} posts
+                    </span>
+                  )}
                 </span>
                 <span
                   className={cn(

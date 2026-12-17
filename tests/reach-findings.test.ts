@@ -119,6 +119,62 @@ describe("LinkedIn findings", () => {
     expect(result.insights[0]).toMatch(/people reached\.$/);
   });
 
+  it("counts a topic ahead on one figure while about usual on the other", () => {
+    const mixed = [
+      // 1.5× reach, engagement a little under usual: do more of.
+      post(3, "Wide", 300, 16),
+      post(4, "Wide", 310, 16),
+      post(5, "Wide", 290, 16),
+      // Usual reach, engagement well above: do more of.
+      post(6, "Deep", 200, 20),
+      post(7, "Deep", 190, 20),
+      post(8, "Deep", 210, 20),
+      post(9, "Base", 200, 10),
+      post(10, "Base", 205, 10),
+      post(11, "Base", 195, 10),
+    ];
+    const labels = run(mixed).more.map((finding) => finding.label);
+    expect(labels).toContain("Wide");
+    expect(labels).toContain("Deep: strong engagement");
+  });
+
+  it("holds a week's few posts against the account's usual post", () => {
+    const week = [post(3, "A", 600, 30), post(4, "B", 200, 10), post(5, "C", 80, 1)];
+    const month = [...week, ...rows];
+    const result = reachFindings({
+      posts: week.map((row) => row.post),
+      previous: [],
+      reach: new Map(month.map((row) => [row.post.postId, row.impressions])),
+      baseline: month.map((row) => row.post),
+      now,
+    })!;
+    expect(result.more[0]).toMatchObject({ kind: "post", value: "3.0× usual impressions" });
+    expect(result.more[0]!.label).toMatch(/^"Post \d+\." \(A\)$/);
+    expect(result.less[0]).toMatchObject({ kind: "post", value: "0.40× usual impressions" });
+  });
+
+  it("compares formats with each other, and never tells the main format to stop", () => {
+    const mixed = [
+      ...rows,
+      post(12, "Bridge", 400, 8, 2, "article"),
+      post(13, "Bridge", 420, 8, 2, "article"),
+      post(14, "Bridge", 380, 8, 2, "article"),
+    ];
+    const result = run(mixed);
+    const formats = [...result.more, ...result.less].filter((f) => f.kind === "format");
+    expect(formats).toEqual([
+      expect.objectContaining({
+        label: "Posts sharing an article reach more people than regular posts",
+        value: "400 vs 200 impressions",
+      }),
+      expect.objectContaining({
+        label: "Regular posts get more engagement than posts sharing an article",
+        value: "4.8% vs 2.5%",
+      }),
+    ]);
+    expect(result.less.some((f) => f.kind === "format")).toBe(false);
+  });
+
   it("is null with too few measured posts", () => {
     expect(reachFindings({ posts: [], previous: [], reach: new Map(), now })).toBeNull();
   });
