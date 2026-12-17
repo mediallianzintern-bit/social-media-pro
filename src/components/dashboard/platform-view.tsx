@@ -44,6 +44,7 @@ import {
   type Finding,
 } from "@/lib/account-summary";
 import { dayMonth, withinRange } from "@/lib/date-range";
+import { FINDINGS_MIN_DAYS, reachFindings } from "@/lib/reach-findings";
 import { cn } from "@/lib/utils";
 import { PLATFORM_META } from "@/lib/platform-meta";
 import { computeInsights } from "@/lib/insights";
@@ -275,7 +276,13 @@ export function PlatformView({
   ];
 
   const summary = accountSummary(data, range);
-  const findings = doMoreAndLess(data);
+  const findings = findingsFor({
+    data,
+    range,
+    all: rawPlatform?.posts ?? allPosts ?? data.posts,
+    previous: beforePosts?.posts ?? [],
+    impressions: linkedinFigures?.posts,
+  });
   const change = changeSentence(summary);
   const unit = hasViews ? "views" : "interactions";
   const handle = latest.handle.startsWith("@") ? latest.handle : `@${latest.handle}`;
@@ -464,6 +471,24 @@ export function PlatformView({
               )}
             </CardContent>
           </Card>
+
+          {findings.note &&
+          (findings.insights.length || findings.more.length || findings.less.length) ? (
+            <p className="text-[13px] text-muted-foreground">{findings.note}</p>
+          ) : null}
+
+          {findings.insights.length ? (
+            <Card>
+              <CardContent className="space-y-2 p-5">
+                <h3 className="text-base font-semibold">Key insights</h3>
+                <ul className="list-disc space-y-1.5 pl-5 text-sm">
+                  {findings.insights.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {findings.more.length || findings.less.length ? (
             <div className="grid gap-4 md:grid-cols-2">
@@ -924,6 +949,66 @@ function trendFor(
   }
 
   return null;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Do more of / Do less of and the key insights (17 Dec 2026). Drawn from at
+ * least the last 7 days: a shorter period (Today, Yesterday, a few custom
+ * days) has too few posts to say anything. Topics and formats are judged on
+ * reach and engagement (lib/reach-findings.ts): LinkedIn's own impressions on
+ * LinkedIn, Instagram's accounts reached on Instagram.
+ */
+function findingsFor(input: {
+  data: PlatformData;
+  range: ResolvedRange;
+  all: PlatformData["posts"];
+  previous: PlatformData["posts"];
+  impressions: Array<{ postId: string; impressions: number | null }> | undefined;
+}): { more: Finding[]; less: Finding[]; insights: string[]; note: string | null } {
+  const { data, range } = input;
+  const now = Date.now();
+  const end = range.to?.getTime() ?? now;
+  const short = range.from !== null && end - range.from.getTime() < FINDINGS_MIN_DAYS * DAY_MS;
+  const inDays = (from: number, to: number) =>
+    input.all.filter((post) => {
+      const at = Date.parse(post.publishedAt);
+      return at >= from && at < to;
+    });
+  const posts = short ? inDays(now - FINDINGS_MIN_DAYS * DAY_MS, now) : data.posts;
+  const previous = short
+    ? inDays(now - 2 * FINDINGS_MIN_DAYS * DAY_MS, now - FINDINGS_MIN_DAYS * DAY_MS)
+    : input.previous;
+  const note = short
+    ? `From the last ${FINDINGS_MIN_DAYS} days: the chosen period is too short.`
+    : null;
+  const base = doMoreAndLess({ ...data, posts });
+  const linkedin = data.platform === "linkedin";
+  const reach = new Map<string, number>(
+    linkedin
+      ? (input.impressions ?? []).flatMap((row) =>
+          row.impressions === null ? [] : [[row.postId, row.impressions] as const],
+        )
+      : input.all.flatMap((post) =>
+          post.insight && post.insight.reach > 0
+            ? [[post.postId, post.insight.reach] as const]
+            : [],
+        ),
+  );
+  const found = reach.size
+    ? reachFindings({ posts, previous, reach, unit: linkedin ? "impressions" : "reach", now })
+    : null;
+  if (!found) return { ...base, insights: [], note };
+  // Topics on reach and engagement replace topics on one figure alone; the
+  // comment ask and the posting days stay.
+  const keep = (list: Finding[]) => list.filter((finding) => finding.kind !== "topic");
+  return {
+    more: [...found.more, ...keep(base.more)].slice(0, 4),
+    less: [...found.less, ...keep(base.less)].slice(0, 4),
+    insights: found.insights,
+    note,
+  };
 }
 
 function FindingCard({
